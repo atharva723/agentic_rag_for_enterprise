@@ -1,5 +1,5 @@
 // Knowledge Vault: upload documents through /api/ingest and keep a list of what was uploaded from this browser.
-// The server has no "list documents" endpoint yet, so the list below is this browser's own upload history.
+// The page is hidden until the server accepts the admin key (staff.js). The server has no "list documents" endpoint yet, so the list below is this browser's own upload history.
 
 const MAX_BYTES = 10 * 1024 * 1024; // same limit the server enforces
 const SUPPORTED = ["pdf", "md", "docx", "txt"];
@@ -11,7 +11,6 @@ let entries = docsStore.all(); // newest first. Each: { id, name, kind, size, at
 const files = new Map(); // id -> File, kept in memory so a failed upload can be retried
 const queue = [];
 let active = null; // { id, xhr }
-let pendingFiles = [];
 let page = 1;
 const selected = new Set();
 
@@ -39,11 +38,6 @@ function enqueue(file) {
 function addFiles(list) {
   const picked = [...list];
   if (!picked.length) return;
-  if (!adminKey.get()) {
-    pendingFiles = picked;
-    openKeyDialog("Enter the admin key to upload documents.");
-    return;
-  }
   picked.forEach(enqueue);
   page = 1;
   render();
@@ -86,7 +80,7 @@ function send(entry, file) {
 }
 
 async function pump() {
-  if (active || !queue.length) return;
+  if (active || !queue.length || !adminKey.get()) return; // while the page is locked the files wait, and go on once the key is entered again
   const id = queue.shift();
   const entry = entries.find((e) => e.id === id);
   if (!entry) return pump();
@@ -103,6 +97,7 @@ async function pump() {
   } else {
     Object.assign(entry, { status: "failed", error: problem(result) });
     $("status").textContent = `${entry.name} could not be added.`;
+    if (result.status === 401) staff.lock("The admin key was not accepted. Enter it again to carry on.");
   }
   active = null;
   persist();
@@ -292,38 +287,6 @@ function cancelEntry(id) {
   render();
 }
 
-// ---- staff access dialog ----
-
-const dialog = $("key-dialog");
-function openKeyDialog(note = "") {
-  $("key-input").value = adminKey.get();
-  $("key-note").className = "form-note";
-  $("key-note").textContent = note || (adminKey.get() ? "A key is saved for this tab." : "");
-  dialog.showModal();
-  $("key-input").focus();
-}
-$("key-btn").addEventListener("click", () => openKeyDialog());
-$("key-close").addEventListener("click", () => dialog.close());
-$("key-forget").addEventListener("click", () => {
-  adminKey.clear();
-  $("key-input").value = "";
-  $("key-note").className = "form-note";
-  $("key-note").textContent = "The key was removed from this tab.";
-});
-$("key-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const value = $("key-input").value.trim();
-  if (!value) return;
-  adminKey.set(value);
-  dialog.close();
-  if (pendingFiles.length) {
-    const toSend = pendingFiles;
-    pendingFiles = [];
-    addFiles(toSend);
-  }
-});
-dialog.addEventListener("close", () => (pendingFiles = adminKey.get() ? pendingFiles : []));
-
 // ---- wiring ----
 
 const input = $("file-input");
@@ -349,6 +312,7 @@ zone.addEventListener("drop", (event) => {
 });
 
 $("cancel-btn").addEventListener("click", () => active && cancelEntry(active.id));
+$("lock-btn").addEventListener("click", () => staff.lock("The vault is locked. Enter the admin key to open it again."));
 ["search", "format-filter", "status-filter"].forEach((id) =>
   $(id).addEventListener("input", () => {
     page = 1;
@@ -368,3 +332,4 @@ $("remove-selected").addEventListener("click", () => {
 });
 
 render();
+staff.guard(pump); // the page stays hidden until the server accepts the admin key

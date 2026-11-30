@@ -41,7 +41,7 @@
     </div>
 
     <div class="topbar-group">
-      <a class="vault-link" href="vault.html">
+      <a class="vault-link" href="vault.html" data-staff>
         <span class="ms ms-sm" aria-hidden="true">folder_open</span>
         <span>Staff Vault</span>
         <span class="count-badge" id="vault-count" hidden></span>
@@ -64,7 +64,7 @@
           <span class="who"><span class="ms ms-sm" aria-hidden="true">account_circle</span><span class="truncate" id="account-email"></span></span>
           <button class="link-btn" id="sign-out" type="button">Sign out</button>
         </div>
-        <a class="vault-card" href="vault.html">
+        <a class="vault-card" href="vault.html" data-staff>
           <span><span class="ms ms-sm" aria-hidden="true">inventory_2</span>Staff Vault</span>
           <small id="vault-docs">Manage docs</small>
         </a>
@@ -94,7 +94,6 @@
               placeholder="Ask anything about IT support, account access, networks or company IT policy..."></textarea>
             <div class="composer-bar">
               <div class="chips">
-                <a class="chip" href="vault.html" title="Add documents to the knowledge base"><span class="ms ms-sm" aria-hidden="true">attach_file</span><span>Add docs</span></a>
                 <button class="chip web-toggle" type="button" aria-pressed="false" aria-label="Web search" title="Let the assistant use the public web when the company documents do not have the answer. Only a cleaned-up search phrase leaves the network.">
                   <span class="ms ms-sm" aria-hidden="true">language</span><span>Web search</span>
                 </button>
@@ -147,7 +146,6 @@
         <div class="dock">
           <div class="dock-inner">
             <form class="dock-input" id="follow-up" autocomplete="off">
-              <a class="attach" href="vault.html" aria-label="Add documents to the knowledge base"><span class="ms" aria-hidden="true">attach_file</span></a>
               <button class="chip web-toggle" type="button" aria-pressed="false" aria-label="Web search" title="Let the assistant use the public web when the company documents do not have the answer. Only a cleaned-up search phrase leaves the network.">
                 <span class="ms ms-sm" aria-hidden="true">language</span><span>Web search</span>
               </button>
@@ -194,6 +192,7 @@
   <script src="vendor/supabase.js"></script>
   <script src="common.js"></script>
   <script src="auth.js"></script>
+  <script src="staff.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

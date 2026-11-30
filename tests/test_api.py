@@ -66,11 +66,24 @@ def test_every_page_is_served_and_every_file_the_pages_load_exists():
 def test_sign_in_pages_load_the_library_then_auth_then_their_own_script_and_staff_pages_do_not_load_auth():
     """auth.js needs the library, and a page script needs auth.js the moment it starts, so the order matters. The staff pages use the
     admin key: if they loaded auth.js, a wrong key (401) would send a staff member to the login page."""
-    for page, own in (("chat.html", "app.js"), ("login.html", "login.js")):
+    for page, own in (("chat.html", ["staff.js", "app.js"]), ("login.html", ["login.js"])):
         scripts = re.findall(r'<script src="([^"]+)"', (ROOT / "ui" / page).read_text(encoding="utf-8"))
-        assert scripts == ["vendor/supabase.js", "common.js", "auth.js", own], page
+        assert scripts == ["vendor/supabase.js", "common.js", "auth.js", *own], page
     for page in ("vault.html", "settings.html"):
         assert "auth.js" not in (ROOT / "ui" / page).read_text(encoding="utf-8"), page
+
+
+def test_a_normal_user_is_asked_for_the_admin_key_before_any_staff_page_opens():
+    """The Vault starts hidden behind a "Staff only" card, so typing its address shows nothing either. Every link to it on a page that loads
+    staff.js carries data-staff, so a click asks for the key on the spot. (The landing page's footer link has no script: the Vault asks itself.)"""
+    vault = (ROOT / "ui" / "vault.html").read_text(encoding="utf-8")
+    assert re.search(r'<body class="[^"]*\bgated\b', vault), "the vault must start hidden"
+    assert re.findall(r'<script src="([^"]+)"', vault) == ["common.js", "staff.js", "vault.js"]  # vault.js asks staff.js the moment it starts
+    for page in ("chat.html", "settings.html"):
+        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
+        links = re.findall(r'<a\b[^>]*\bhref="vault\.html"[^>]*>', html)
+        assert links and all("data-staff" in link for link in links), f"{page} has a link to the vault that does not ask for the key"
+        assert '<script src="staff.js">' in html, page
 
 
 def test_no_page_loads_two_scripts_that_declare_the_same_name():

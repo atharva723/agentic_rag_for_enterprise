@@ -410,10 +410,6 @@ body.hide-trace .activity:not(.live), body.hide-trace .live .step-done { display
 }
 .dock-input:focus-within { border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
 .dock-input input { flex: 1; min-width: 0; background: transparent; border: 0; font-size: 14px; }
-.dock-input .attach {
-  width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--outline); transition: all 0.15s;
-}
-.dock-input .attach:hover { color: var(--on-surface); background: var(--surface); }
 .dock-input .chip { flex-shrink: 0; padding: 5px 9px; white-space: nowrap; }
 .dock .send-btn { box-shadow: 1.5px 1.5px 0 var(--ink); }
 .dock-hints { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 0; font: 400 11px var(--font-mono); color: var(--outline); }
@@ -596,9 +592,10 @@ dialog.sheet .row { display: flex; gap: 8px; justify-content: flex-end; flex-wra
 .form-note.bad { color: var(--error); }
 .form-note.good { color: var(--secondary); }
 
-/* ============ Sign-in: the gate before the chat, the account box and the login page ============ */
+/* ============ Gates: sign-in before the chat, the admin key before the vault, the account box and the login page ============ */
 
-body.gated .topbar, body.gated .shell { display: none; }
+body.gated .topbar, body.gated .shell, body.gated .page-header, body.gated .page-main { display: none; }
+body.page.gated { display: flex; flex-direction: column; }
 body:not(.gated) .gate { display: none; }
 .gate { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
 .gate img { width: 88px; height: 88px; object-fit: contain; filter: drop-shadow(2px 3px 0 rgba(0, 0, 0, 0.15)); }

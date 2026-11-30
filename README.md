@@ -20,7 +20,7 @@ Agent: LangGraph (app/agent/)
    '-- Groq (app/agent/llm.py)      the language models that route, grade and write
 ```
 
-Staff add documents on the Vault page. It calls `POST /api/ingest`, which cuts the file into chunks and stores them in Pinecone (`app/rag/`).
+Staff add documents on the Vault page, which asks for the admin key first. It calls `POST /api/ingest`, which cuts the file into chunks and stores them in Pinecone (`app/rag/`).
 
 ## How one question flows
 
@@ -59,13 +59,13 @@ Question
 - **Grade** - the check "is this evidence good enough to answer from?". The result is `good` or `weak`.
 - **Decision path (trace)** - the lines the steps write about what they did. The chat page shows them above each answer.
 - **Fallback** - the honest "I could not confirm this" answer, used when the evidence stays weak.
-- **Vault** - the staff page for adding documents to the KB.
+- **Vault** - the staff page for adding documents to the KB. It opens only with the admin key.
 
 ## Project map
 
 - [`app/`](app/README.md) - all Python code. Start reading at `app/agent/graph.py`.
 - [`supabase/`](supabase/README.md) - the database side of accounts and saved chats (SQL only): the two tables and the rules that keep each user's chats private. People sign in with email and password, and their chats are saved on the server, one list per user. Set-up steps are in `supabase/README.md`.
-- [`ui/`](ui/README.md) - the web pages (plain HTML, CSS and JavaScript, no build step): a landing page, the login page, the chat (a list of your saved chats), the Knowledge Vault (staff uploads) and Settings (staff key, service status, recent questions).
+- [`ui/`](ui/README.md) - the web pages (plain HTML, CSS and JavaScript, no build step): a landing page, the login page, the chat (a list of your saved chats), the Knowledge Vault (staff uploads, behind the admin key) and Settings (staff key, service status, recent questions).
 - [`data/`](data/README.md) - the knowledge base documents (`data/kb/`). Uploads and the audit log appear here when the app runs.
 - [`tests/`](tests/README.md) - tests. They need no API keys.
 - `BRD/` - the customer's problem statement (PDF), the architecture picture and the prototype notebook.
@@ -89,7 +89,7 @@ You need Python 3.11 or newer (tested on 3.11) and free accounts at Pinecone, Ta
 7. Make a free Groq key at https://console.groq.com and put it in `.env` as `GROQ_API_KEY=...`
 8. Set up accounts (free): make a Supabase project, run `supabase/schema.sql`, put the keys in `.env`, and set the site address and the email service, all in `supabase/README.md`. Then `python -m app.supabase.check --full` proves it works (no AI tokens spent). The chat needs a sign-in, so without this step it says "Accounts are not set up".
 9. `uvicorn app.main:app --reload`, then open http://127.0.0.1:8000. That is the landing page: click **Open the Chat**, create an account (or sign in), and ask a question. The server is ready at once and loads the embedding model in the background, so a question asked in the first half minute may wait a little.
-10. Staff tools: the **Knowledge Vault** page (`/vault.html`, upload documents) and the **Settings** page (`/settings.html`, check the key and see the recent questions) stay locked until you set `ADMIN_API_KEY` in `.env`. Make a key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`, paste it in `.env`, restart the app, then paste the same key on either page. Employees never need it, and staff pages do not need a sign-in.
+10. Staff tools: the **Knowledge Vault** page (`/vault.html`, upload documents) and the **Settings** page (`/settings.html`, check the key and see the recent questions) stay locked until you set `ADMIN_API_KEY` in `.env`. Make a key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`, paste it in `.env`, restart the app, then click **Staff Vault** in the chat (or open `/vault.html`). It asks for the key, checks it with the server, and only then shows the page. The Settings page takes the same key. Employees never need it, and staff pages do not need a sign-in.
 11. `pytest` (uses no keys and no tokens). A few checks of the page's live-reply code run under Node.js and are skipped if Node.js is not installed.
 12. Optional, with the real services: `python -m tests.run_eval` asks a sample of 10 questions and reports the path, the sources and the tokens used (about 30,000 Groq tokens, roughly 8% of one day's free budget). `python -m tests.run_eval --followups` does the same for 11 follow-up questions that come with the earlier messages of their chat (about 35,000 tokens).
 
@@ -125,7 +125,7 @@ docker run --env-file .env -p 8000:8000 it-support-copilot
 - A new script, font, image or link on a page does nothing, and the browser console says "violates the following Content Security Policy": the pages may only load their own files, Google Fonts and your Supabase project (`app/headers.py`). Put the file in `ui/`, or add the host to the policy on purpose. `pytest` also checks the pages for inline scripts, event handlers and `<style>` blocks.
 - Chat says "You are asking too fast" or "You have asked N questions in the last 24 hours": the per-person question limit (`RATE_LIMIT_PER_MINUTE` and `RATE_LIMIT_PER_DAY` in `.env`, 0 = no limit). The message says how long to wait. The counters live in the server's memory, so a restart clears them.
 - The steps appear all at once, after the answer, instead of one by one: something between the browser and the server (a proxy, a firewall or an antivirus that scans web traffic) is holding the reply back until it ends. The server already asks for no buffering (`Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`). If you put nginx in front, also set `proxy_buffering off;` for `/api/`.
-- The Vault or Settings page says "switched off": `ADMIN_API_KEY` is empty in `.env`. Set it (step 10 above) and restart the app.
+- The admin-key box (or the Settings page) says "switched off": `ADMIN_API_KEY` is empty in `.env`. Set it (step 10 above) and restart the app.
 - The chat says "Accounts are not set up": the Supabase keys are missing in `.env`, or `SUPABASE_PUBLISHABLE_KEY` holds a secret key. Follow `supabase/README.md`, then restart the app.
 - Sign-up says "Emails can only go to the project's team members" or "Too many emails were sent": Supabase's built-in email sender is only for testing. Add your own email service (Mailjet steps in `supabase/README.md`), or make the users yourself in the Supabase dashboard under Authentication > Users.
 - The link in the confirmation email opens a page that does not exist (`localhost:3000`): set the Site URL and Redirect URLs in Supabase (see `supabase/README.md`).
@@ -154,6 +154,7 @@ docker run --env-file .env -p 8000:8000 it-support-copilot
 - the chat tables or their privacy rules: `supabase/schema.sql` (then run it again in the Supabase SQL Editor)
 - how a login token is checked: `app/supabase/auth.py`. To make a route need a sign-in, add `user: User = Depends(current_user)` (from `app/api/account.py`)
 - how saved chats work: the database calls are in `app/supabase/conversations.py`, the routes in `app/api/conversations.py`
+- how the staff pages ask for the admin key: `ui/staff.js` (a link marked `data-staff` asks first, and a staff page calls `staff.guard()`). The key itself is checked by the server in `app/api/admin.py`
 - how the browser signs in: `ui/auth.js` is the only file that talks to Supabase Auth. The login page is `ui/login.html` + `ui/login.js`, and the chat page shows its list of chats from `ui/app.js`
 
 ## Status
@@ -169,7 +170,8 @@ All the MVP parts work: settings, the knowledge base (`app/rag/`), web search (`
 - The chat page shows plain text, and only the steps are live: the words of the answer still arrive all at once, when it is complete.
 - If the connection drops while an answer is being made, the server still finishes and saves it (and a server that is stopped meanwhile waits up to 30 seconds for it). But the page says no reply came back: reload the chat to see it. Try again would ask twice.
 - People sign in with a Supabase account (email and password). A forgot-password link is not built yet.
-- Staff use one shared admin key, which travels in a header, so put the app behind HTTPS before real use.
+- Staff use one shared admin key, which travels in a header, so put the app behind HTTPS before real use. A wrong key is refused with 401, but there is no limit on guesses, so use a long random key (step 10 makes one).
+- The Vault is hidden behind the admin-key box in the browser, but its page files are public, like every file in `ui/`. What protects the knowledge base and the question log is the server: uploads and the audit log answer 401 without the key.
 - The Vault's upload list is saved in each browser only. The server has no "list documents" or "delete document" call yet: the Vault list is that browser's own upload history, and its Remove button only edits the list. It never deletes anything from the knowledge base.
 - Chats made in a browser before accounts existed stay in that browser, are not shown, and can be removed on the Settings page.
 - The pages load fonts and icons from Google Fonts. On a network that blocks it, icons show as words and the look is plainer. Everything still works.
