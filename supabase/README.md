@@ -1,15 +1,18 @@
 # supabase/
 
-The database side of accounts and saved chats. SQL only. The Python side is in `app/supabase/`.
+The database side of accounts, saved chats and the audit trail. SQL only. The Python side is in `app/supabase/`.
 
-- `schema.sql` - the two tables (`conversations` and `messages`), a small trigger that moves a chat to the top of the list when a message is saved, and the row-level security rules that keep each user's chats private. It is safe to run again.
+- `schema.sql` - the two chat tables (`conversations` and `messages`), a small trigger that moves a chat to the top of the list when a message is saved, and the row-level security rules that keep each user's chats private. It is safe to run again.
+- `audit_schema.sql` - the two audit tables (`query_audit` and `ingest_log`): a copy of the local audit file that you can read with SQL in the Supabase SQL editor. (The staff portal reads the local file, which is always complete.) They are locked: row-level security is on and there is no policy, so no browser and no signed-in user can read or change them. Only our server, with the secret key, can add records and delete expired ones. It is safe to run again, and **if you ran an older copy of it, run it once more**: it lets `ingest_log` hold the `deleted` records that the Knowledge Base page's Delete button writes. Until you do, a deletion still works, but Supabase refuses its record (the local file keeps it, and System Health shows a warning that some records were refused).
+
+- `eval_schema.sql` - one table, `eval_runs`: one row for each run of the evaluation tool (`python -m evals`), with its headline numbers as columns so you can chart them with SQL, and the whole run (every question) as JSON. It is locked like the audit tables (row-level security on, no policy, the secret key can only select and insert). It is **optional**: without it each run is still saved as a file in `data/evals/`, and the Evaluation page reads those files. It is safe to run again.
 
 ## Set up (free)
 
 1. Sign up at https://supabase.com and create a project. The free plan is enough. Pick the region nearest you. The database password is not used anywhere in this app.
-2. Project Settings > API Keys: copy the Project URL, the publishable key (`sb_publishable_...`) and the secret key (`sb_secret_...`). Put them in `.env` as `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. Use `.env`, not `.env.example`. Never paste a key into a chat or commit it.
-3. SQL Editor > New query: paste all of `schema.sql` and press Run. The result at the bottom shows both tables with `rls_on = true`.
-4. Check it: `python -m app.supabase.check` (quick and read-only), then `python -m app.supabase.check --full` (makes two test users and deletes them again. It proves that sign-in works, that our server accepts real login tokens and refuses forged ones, that saved chats work through our own routes, and that one user cannot see or change another's chats. It spends no AI tokens).
+2. Project Settings > API Keys: copy the Project URL, the publishable key (`sb_publishable_...`) and the secret key (`sb_secret_...`). Put them in `.env` as `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. Use `.env`, not `.env.example`. Never paste a key into a chat or commit it. The secret key stays on the server: the pages never see it, and only the audit code and the check command read it.
+3. SQL Editor > New query: paste all of `schema.sql` and press Run. The result at the bottom shows both tables with `rls_on = true`. Then do the same with all of `audit_schema.sql`: its result shows `query_audit` and `ingest_log` with `rls_on = true` and `policies = 0`. Optional, for the evaluation history: the same with all of `eval_schema.sql` (its result shows `eval_runs` with `rls_on = true` and `policies = 0`), then `python -m evals --sync` copies the runs saved so far.
+4. Check it: `python -m app.supabase.check` (quick and read-only: it also checks that our server can use the audit tables and that nobody else can read them), then `python -m app.supabase.check --full` (makes two test users and deletes them again. It proves that sign-in works, that our server accepts real login tokens and refuses forged ones, that saved chats work through our own routes, and that one user cannot see or change another's chats. It also sends one marker record through our own audit-copy code, checks that no user can read it, and deletes it. It spends no AI tokens).
 5. The project must sign its login tokens with the new asymmetric keys (ES256 or RS256), which is the default for new projects. The quick check says so. If it complains, open Project Settings > JWT Keys and migrate.
 6. Set the site address and the sign-up emails (next section). Until then, creating an account will not work.
 
@@ -40,7 +43,7 @@ The checks and the tests never send an email: `--full` makes its test users thro
 4. A route that needs a sign-in adds `user: User = Depends(current_user)` (see `app/api/account.py`). `GET /api/me` is the simplest one: it returns the user's id and email.
 5. When our server talks to the database for a user, it passes that user's token on, so the database applies that user's privacy rules. The server never uses the secret key for this.
 
-`GET /api/config` gives the sign-in page the project address and the publishable key, so they live only in `.env`. It refuses to answer (503) if a secret key was pasted into `SUPABASE_PUBLISHABLE_KEY`, so a secret key is never handed to a visitor. If Supabase is not set up it answers `{"supabase": null}`, and the chat page says "Accounts are not set up" (the landing, Vault and Settings pages still work).
+`GET /api/config` gives the sign-in page the project address and the publishable key, so they live only in `.env`. It refuses to answer (503) if a secret key was pasted into `SUPABASE_PUBLISHABLE_KEY`, so a secret key is never handed to a visitor. If Supabase is not set up it answers `{"supabase": null}`, and the chat page says "Accounts are not set up" (the landing and staff pages still work).
 
 Limits to know:
 - A login token cannot be called back. After sign-out, or after an account is deleted, it still passes our server's check until it expires (up to an hour). The database rules still hold: a deleted account has no data.
@@ -61,7 +64,7 @@ Good to know:
 - A question is saved only after it was answered. If the page gives up waiting and asks again, the first answer may have been saved after all, so the chat can hold the question twice. Reload the page to see what was saved.
 - The login token is checked when a request arrives. If it runs out while the agent is still working (rare), the answer is shown but not saved.
 - Reading a chat returns its newest 200 messages (500 at most), oldest first.
-- The staff audit log is still a local SQLite file (`data/audit.db`), not part of Supabase. It records the user id and the chat id of every question asked in a saved chat, and keeps each row for `AUDIT_RETENTION_DAYS` (90 by default).
+- The audit log is a local SQLite file (`data/audit.db`) that is also copied to Supabase (see "The audit trail" below). It records the user id and the chat id of every question asked in a saved chat, and keeps each row for `AUDIT_RETENTION_DAYS` (90 by default).
 - Each person may ask 5 questions a minute and 20 in any 24 hours (`RATE_LIMIT_PER_MINUTE` and `RATE_LIMIT_PER_DAY` in `.env`), counted by their user id. This is counted in the server's memory, not in Supabase. See `app/api/limits.py`.
 
 ## How the privacy rules work
@@ -69,8 +72,25 @@ Good to know:
 - Every chat and message has an owner (`user_id`). The database fills it in from the login token, so nobody can set it to someone else.
 - Row-level security (RLS) is on for both tables. A signed-in user can read and change only their own rows. Someone who is not signed in gets no access at all.
 - A saved message is never edited or deleted on its own. Deleting a chat deletes its messages, and deleting a user deletes their chats.
-- The publishable key is safe to show in a browser, because these rules live in the database and not in our server. The secret key skips them, so only the `--full` check uses it. The running app never does.
+- The publishable key is safe to show in a browser, because these rules live in the database and not in our server. The secret key skips them, so it never leaves the server. Two files read it: `app/supabase/audit_store.py`, for the audit tables below, and the check command. Neither uses it for a user's chats.
 - A signed-in user can call the database directly with their own token, so they can write their own messages in any words they like. They can never reach anyone else's.
+
+## The audit trail
+
+The audit tables work the other way round from the chat tables. Nobody owns a row, and nobody but our server may touch them.
+
+- `query_audit` has one row per question: the question as typed, who asked and in which chat, the decision path, the result (`ok`, `busy` when the AI service said no, or `error`), how long it took, the tokens each model used, the router's decision, the time of each step, the evidence the grader saw, the sources cited, and whether the Web search button was on. It never holds the answer. `ingest_log` has one row per document upload attempt and per document deleted from the knowledge base. Its `status` is `ok`, `rejected` (refused before it was read: type or size), `failed` or `deleted`, with the reason when it failed.
+- Row-level security is on and there is no policy. The publishable key and every signed-in user are refused, even for their own questions. The server uses the secret key, and `audit_schema.sql` gives that role only select, insert and delete. Nothing can update a record, so the trail is add-only. Old records are deleted when they pass `AUDIT_RETENTION_DAYS`.
+- A record is saved to `data/audit.db` first and copied here in the background (`app/audit.py`). Each record has its own id, so copying it twice never doubles it. If Supabase cannot be reached, records wait in the local file. Free projects pause after a week without use: open the dashboard to wake it, and the waiting records are copied by themselves.
+- `AUDIT_SYNC=False` in `.env` switches the copy off, and then nothing uses the secret key at run time.
+
+## The evaluation runs
+
+`eval_runs` is locked the same way as the audit tables: no policy, no access for a browser or a signed-in user, and the secret key can only select and insert. Nothing here updates or deletes a run, so the history only grows (you can delete rows yourself in the SQL editor).
+
+- A row is one run: its id (the file name without `.json`, for example `agent-20250601T123005Z`), the kind (`retrieval` or `agent`), when it started, how long it took, the note, and the headline numbers as columns: `recall_at_k`, `precision_at_k`, `mrr` for a search check, and `passed`, `right_path`, `right_files`, `facts_present`, `clean`, `tokens` and the AI judge's `faithfulness`, `relevance`, `correctness` and `hallucinated` for an agent check. The settings that decide quality (`config`), all the scores, every question (`cases`) and the ids of the questions that were not run are kept as JSON.
+- The tool copies a run right after saving it, and `python -m evals --sync` copies any that are missing. Each run has its own id, so copying twice never doubles it. The same switch as the audit trail, `AUDIT_SYNC`, turns it off.
+- Example, the score over time: `select started_at, recall_at_k, precision_at_k, mrr from eval_runs where kind = 'retrieval' order by started_at;`
 
 ## Good to know
 

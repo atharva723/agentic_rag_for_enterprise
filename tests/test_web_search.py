@@ -146,6 +146,7 @@ def test_tavily_errors_become_a_plain_message_without_the_key(tavily, status, wo
     with pytest.raises(WebSearchError, match=words) as caught:
         web_search.search("q")
     assert KEY not in str(caught.value)
+    assert caught.value.status == status  # the caller can tell a refused key from a limit without reading the words
 
 
 @pytest.mark.parametrize("problem", [httpx.ConnectError("no internet"), httpx.ReadTimeout("too slow")])
@@ -154,6 +155,7 @@ def test_network_problems_become_a_clear_error(tavily, problem):
     with pytest.raises(WebSearchError, match="could not be reached") as caught:
         web_search.search("q")
     assert KEY not in str(caught.value)
+    assert caught.value.status is None  # Tavily never answered
 
 
 @pytest.mark.parametrize("raw", [b"<html>maintenance</html>", b'{"unexpected": true}', b"[]"])
@@ -166,3 +168,61 @@ def test_a_reply_that_cannot_be_read_is_a_clear_error(tavily, raw):
 def test_dates_are_shortened_and_odd_ones_are_kept_as_they_are():
     assert web_search._date("Fri, 13 Nov 2026 02:57:33 GMT") == "2026-11-13"
     assert web_search._date("sometime last week") == "sometime last week"
+
+
+# ---- usage(): what the staff health page reads -------------------------------------------------------------------------------
+
+
+def test_usage_reads_the_plans_credits_with_one_plain_get_that_costs_nothing(tavily):
+    tavily.payload = {
+        "key": {"usage": 7, "limit": None},
+        "account": {"current_plan": "Researcher", "plan_usage": 118, "plan_limit": 1000, "paygo_usage": 0, "paygo_limit": None},
+    }
+    assert web_search.usage() == {"plan": "Researcher", "used": 118, "limit": 1000}
+    (request,) = tavily.requests
+    assert request.method == "GET" and str(request.url) == web_search.USAGE_URL and request.content == b""  # no search body: no credit
+    assert request.headers["Authorization"] == f"Bearer {KEY}" and KEY not in str(request.url)
+
+
+def test_usage_falls_back_to_the_keys_own_count_and_no_limit_is_none(tavily):
+    tavily.payload = {"key": {"usage": 5, "limit": 50}}
+    assert web_search.usage() == {"plan": None, "used": 5, "limit": 50}
+    tavily.payload = {"key": {"usage": 5, "limit": None}, "account": {"plan_usage": None, "plan_limit": 1000, "current_plan": ""}}
+    assert web_search.usage() == {"plan": None, "used": 5, "limit": None}  # the plan gave no count, so the key's count is used with the key's limit
+
+
+@pytest.mark.parametrize("payload", [{"key": {"usage": "lots"}}, {"key": {"usage": True}}, {"key": {"usage": -1}}, {"account": {}}, {}, []])
+def test_usage_that_cannot_be_read_is_a_clear_error(tavily, payload):
+    tavily.payload = payload
+    with pytest.raises(WebSearchError, match="could not be read"):
+        web_search.usage()
+
+
+def test_usage_with_a_reply_that_is_not_json_is_a_clear_error(tavily):
+    tavily.raw = b"<html>maintenance</html>"
+    with pytest.raises(WebSearchError, match="could not be read") as caught:
+        web_search.usage()
+    assert caught.value.status is None  # it answered 200, so there is no error status to go by
+
+
+@pytest.mark.parametrize("status, words", [(401, "API key"), (429, "too many searches"), (500, "problem on its side"), (404, "rejected")])
+def test_usage_errors_become_a_plain_message_without_the_key(tavily, status, words):
+    tavily.status = status
+    tavily.payload = {"detail": {"error": f"secret detail {KEY}"}}
+    with pytest.raises(WebSearchError, match=words) as caught:
+        web_search.usage()
+    assert KEY not in str(caught.value)
+    assert caught.value.status == status  # a 429 here is Tavily's limit on reading usage (10 in 10 minutes), which the health page words differently
+
+
+def test_usage_with_no_internet_or_no_key_is_a_plain_error_and_a_missing_key_makes_no_call(tavily, monkeypatch):
+    tavily.error = httpx.ConnectError("no internet")
+    with pytest.raises(WebSearchError, match="could not be reached") as caught:
+        web_search.usage()
+    assert caught.value.status is None
+    tavily.requests.clear()
+    monkeypatch.setattr(get_settings(), "tavily_api_key", "")
+    web_search._client.cache_clear()
+    with pytest.raises(WebSearchError, match=r"TAVILY_API_KEY.*\.env"):
+        web_search.usage()
+    assert tavily.requests == []

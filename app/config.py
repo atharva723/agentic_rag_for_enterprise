@@ -29,11 +29,13 @@ class Settings(BaseSettings):
     upload_dir: Path = ROOT / "data" / "uploads"
     kb_dir: Path = ROOT / "data" / "kb"  # the folder `python -m app.rag.ingest` loads; subfolders such as batch-1/ are read too
     audit_db: Path = ROOT / "data" / "audit.db"
+    eval_dir: Path = ROOT / "data" / "evals"  # where `python -m evals` saves each run, one JSON file per run (the Staff Portal reads them, it never writes them)
     audit_retention_days: int = 90  # audit rows older than this are deleted (at start-up, and each time a question is saved). 0 = keep everything
+    audit_sync: bool = True  # copy audit records to Supabase in the background. Needs SUPABASE_SECRET_KEY and supabase/audit_schema.sql. False = audit_db only
 
     supabase_url: str = ""  # https://<project>.supabase.co (accounts and saved chats). Empty = no Supabase
     supabase_publishable_key: str = ""  # sb_publishable_...  Safe to show in a browser: row-level security in the database protects the data
-    supabase_secret_key: str = ""  # sb_secret_...  Skips row-level security. Only `python -m app.supabase.check --full` reads it, to make and delete test users. The running app never uses it
+    supabase_secret_key: str = ""  # sb_secret_...  Skips row-level security. Only two files read it: app/supabase/audit_store.py (the locked audit tables) and app/supabase/check.py (test users). Never sent to a page
 
 
 @lru_cache

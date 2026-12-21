@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fbf9f2">
-  <title>Agentic RAG | Knowledge Vault</title>
+  <title>Agentic RAG | Knowledge Base</title>
   <link rel="icon" href="assets/pixel-bot.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="page gated">
-  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the vault shows before that. -->
+  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the page shows before that. -->
   <main class="gate" id="gate" role="status">
     <img src="assets/pixel-bot.png" alt="">
     <h1 id="gate-title">Checking staff access…</h1>
@@ -33,14 +33,19 @@
         </a>
         <nav class="page-nav" aria-label="Main">
           <a href="chat.html">Chat Workspace</a>
-          <a href="vault.html" aria-current="page">Staff &amp; Documents</a>
-          <a href="settings.html">Settings</a>
+          <a href="overview.html" data-staff>Overview</a>
+          <a href="executions.html" data-staff>Executions</a>
+          <a href="sessions.html" data-staff>Sessions</a>
+          <a href="failures.html" data-staff>Failures</a>
+          <a href="kb.html" data-staff aria-current="page">Knowledge Base</a>
+          <a href="evals.html" data-staff>Evaluation</a>
+          <a href="health.html" data-staff>System Health</a>
         </nav>
       </div>
       <div class="page-right">
         <a class="btn btn-strong" href="chat.html"><span class="ms ms-sm" aria-hidden="true">arrow_back</span><span>Return to Chat</span></a>
         <span class="divider-v"></span>
-        <a class="avatar" href="settings.html" aria-label="Settings"><img src="assets/astronaut.png" alt=""></a>
+        <a class="avatar" href="health.html" data-staff aria-label="System Health"><img src="assets/astronaut.png" alt=""></a>
       </div>
     </div>
   </header>
@@ -48,26 +53,34 @@
   <main class="page-main">
     <div class="page-title">
       <div class="copy">
-        <div class="eyebrow">
-          <span class="a">Corpus Management</span><span class="sep">•</span><span class="b" id="doc-summary">0 documents added from this browser</span>
-        </div>
-        <h1>Knowledge Vault</h1>
-        <p>Add IT documents to the company knowledge base. Each file is read, split into sections and indexed, so the assistant can answer from it and cite it.</p>
+        <div class="eyebrow"><span class="a">Staff Portal</span><span class="sep">•</span><span class="b">Knowledge Base</span></div>
+        <h1>Knowledge Base</h1>
+        <p>The documents the assistant answers from. Upload a file to add it. Upload a file with the same name to replace it. Delete one to take it out of the search.</p>
       </div>
       <div class="title-actions">
         <img class="sticker" src="assets/scholar-laptop.png" alt="">
         <div class="buttons">
+          <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
           <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
           <button class="btn btn-primary" id="header-upload-btn" type="button"><span class="ms ms-base" aria-hidden="true">upload_file</span><span>Upload Document</span></button>
         </div>
       </div>
     </div>
 
+    <p class="form-note" id="note" role="status">Loading…</p>
+
+    <section class="kpis" aria-label="Knowledge base numbers">
+      <div class="kpi"><span class="label">Documents</span><b class="value" id="kpi-documents">–</b><span class="sub" id="kpi-documents-sub"></span></div>
+      <div class="kpi"><span class="label">Chunks</span><b class="value" id="kpi-chunks">–</b><span class="sub" id="kpi-chunks-sub"></span></div>
+      <div class="kpi"><span class="label">Index</span><b class="value" id="kpi-index">–</b><span class="sub" id="kpi-index-sub"></span></div>
+      <div class="kpi"><span class="label">Upload problems</span><b class="value" id="kpi-problems">–</b><span class="sub" id="kpi-problems-sub"></span></div>
+    </section>
+
     <section class="panel" aria-labelledby="upload-heading">
       <div class="dropzone" id="dropzone">
         <img src="assets/archive-box.png" alt="">
         <h2 id="upload-heading">Drag and drop your documents here</h2>
-        <p>Supports <b>PDF, DOCX, Markdown (.md) and TXT</b> up to 10 MB per file.</p>
+        <p>Supports <b>PDF, DOCX, Markdown (.md) and TXT</b> up to 10 MB per file. A file with the same name replaces the old one.</p>
         <div class="row">
           <button class="btn btn-strong" id="browse-btn" type="button"><span class="ms ms-base" aria-hidden="true">folder_open</span><span>Browse Local Files</span></button>
         </div>
@@ -84,9 +97,11 @@
           <button class="text-btn danger" id="cancel-btn" type="button" title="Cancel this upload">Cancel</button>
         </div>
       </div>
+      <p class="form-note" id="result" role="status" hidden></p>
+      <ul class="issue-list" id="issues" hidden></ul>
     </section>
 
-    <section class="inventory" aria-label="Document inventory" style="display: flex; flex-direction: column; gap: 16px;">
+    <section class="inventory" aria-label="Documents" style="display: flex; flex-direction: column; gap: 16px;">
       <div class="toolbar">
         <div class="search">
           <span class="ms" aria-hidden="true">search</span>
@@ -102,16 +117,6 @@
             <option value="docx">Word (.docx)</option>
             <option value="txt">Plain Text (.txt)</option>
           </select>
-          <label class="sr-only" for="status-filter">Filter by status</label>
-          <select class="field" id="status-filter">
-            <option value="all">Status: All</option>
-            <option value="ready">Indexed / Ready</option>
-            <option value="processing">Processing</option>
-            <option value="failed">Failed</option>
-          </select>
-          <button class="btn" id="remove-selected" type="button" aria-disabled="true" title="Removes the selected entries from this list. Documents already in the knowledge base stay there.">
-            <span class="ms ms-sm" aria-hidden="true">playlist_remove</span><span>Remove Selected</span>
-          </button>
         </div>
       </div>
 
@@ -120,13 +125,12 @@
           <table class="docs">
             <thead>
               <tr>
-                <th style="width: 40px"><input type="checkbox" id="select-all" aria-label="Select all documents on this page"></th>
-                <th>Document Name &amp; Details</th>
-                <th>Format</th>
-                <th>Size</th>
-                <th>Date Uploaded</th>
-                <th>Status</th>
-                <th class="right">Actions</th>
+                <th scope="col">Document</th>
+                <th scope="col">Format</th>
+                <th scope="col">Chunks</th>
+                <th scope="col">Last updated</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="right">Actions</th>
               </tr>
             </thead>
             <tbody id="doc-rows"></tbody>
@@ -143,11 +147,33 @@
         </div>
       </div>
     </section>
+
+    <section class="section-stack" aria-labelledby="record-title">
+      <div>
+        <h2 class="section-title" id="record-title">Recent uploads and deletions</h2>
+        <p class="muted-line">Every upload attempt and every deletion, newest first, with the reason when one failed.</p>
+      </div>
+      <div class="table-card">
+        <div class="table-scroll">
+          <table class="docs uploads">
+            <thead>
+              <tr><th scope="col">When</th><th scope="col">File</th><th scope="col">Result</th><th scope="col" class="right">Chunks</th><th scope="col">Reason</th></tr>
+            </thead>
+            <tbody id="record-rows"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="record-empty" hidden>
+          <img src="assets/chat-bot.png" alt="">
+          <strong>Nothing yet</strong>
+          <span>When a document is uploaded or deleted, it shows up here.</span>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
   <script src="common.js"></script>
   <script src="staff.js"></script>
-  <script src="vault.js"></script>
+  <script src="portal.js"></script>
+  <script src="kb.js"></script>
 </body>
 </html>

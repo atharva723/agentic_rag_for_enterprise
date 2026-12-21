@@ -1,0 +1,103 @@
+// Overview: is the assistant working, and where is it failing? Every number comes from GET /api/staff/overview (see app/control/runs.py), and
+// the strip of services from GET /api/staff/health (see app/control/system.py).
+// The page is hidden until the server accepts the admin key (staff.js).
+
+const TONES = { private_kb: "kb", web_search: "web", fallback: "warn", direct: "chat" }; // the bar colour of each way of answering
+
+let rangeDays = 30;
+
+const showNote = (text, tone = "") => Object.assign($("note"), { textContent: text, className: `form-note ${tone}`.trim(), hidden: !text }); // no text, no gap on the page
+const emptyLine = (text) => el("p", text, { className: "muted-line" });
+
+function showKpis(report) {
+  const { questions, ok, busy, error, today } = report.totals;
+  $("kpi-questions").textContent = portal.number(questions);
+  $("kpi-questions-sub").textContent = `${portal.number(today)} today`;
+  $("kpi-answered").textContent = questions ? `${Math.floor((ok * 100) / questions)}%` : "–"; // rounded down: any failure keeps it under 100%
+  $("kpi-answered-sub").textContent = `${portal.number(ok)} of ${portal.number(questions)} questions`;
+  $("kpi-failed").textContent = portal.number(busy + error); // no answer at all: the AI service said no, or something broke
+  $("kpi-failed-sub").textContent = `${portal.number(busy)} AI busy · ${portal.number(error)} ${error === 1 ? "error" : "errors"}`;
+  $("kpi-retrievals").textContent = portal.number(report.sources.fallback); // an answer, but no good evidence found for it
+  $("kpi-retrievals-sub").textContent = "answered “not confirmed”";
+}
+
+function showChart(report) {
+  $("usage-chart").replaceChildren(portal.chart(report.days));
+}
+
+function showSources(report) {
+  const answered = report.totals.ok;
+  $("source-bars").replaceChildren(
+    answered
+      ? portal.bars(
+          Object.entries(report.sources).map(([key, count]) => ({
+            name: portal.sourceName(key),
+            share: count / answered,
+            value: `${portal.number(count)} · ${portal.percent(count, answered)}`,
+            tone: TONES[key],
+          })),
+        )
+      : emptyLine("No answered questions in this period."),
+  );
+}
+
+function showRecent(report) {
+  const open = (item) => {
+    const link = el("a", "", { className: "link-cell", href: `executions.html?id=${item.id}` });
+    link.setAttribute("data-staff", "");
+    return link;
+  };
+  $("recent-rows").replaceChildren(...report.recent.map((item) => portal.row(item, { open })));
+  $("recent-empty").hidden = report.recent.length > 0;
+}
+
+// The strip under the title: one dot for each service the assistant depends on, and one sentence about them all. `services` is null when
+// the check could not be read at all.
+function showHealth(services, failure = "") {
+  const { tone, text } = services ? portal.summary(services) : { tone: "bad", text: failure || "The services could not be checked" };
+  $("strip-dot").className = `status-dot ${tone}`;
+  $("strip-text").textContent = text;
+  $("strip-list").replaceChildren(...(services ? [portal.strip(services)] : []));
+}
+
+async function refreshHealth() {
+  const reply = await portal.get("health");
+  if (reply.ok) showHealth(reply.body.services);
+  else if (reply.status !== 401) showHealth(null, problem(reply)); // a 401 has locked the page, which asks for the key again
+}
+
+function showReport(report) {
+  const { days } = report;
+  $("period-text").textContent = `Last ${plural(rangeDays, "day")} · ${portal.dayName(days[0].date)} to ${portal.dayName(days.at(-1).date)}`;
+  showNote(report.range.truncated ? "This period holds more questions than the report reads, so the numbers cover only the newest ones." : "", report.range.truncated ? "bad" : "");
+  showKpis(report);
+  showChart(report);
+  showSources(report);
+  showRecent(report);
+}
+
+async function refreshOverview() {
+  if (isBusy("#refresh")) return;
+  setBusy("#refresh", true);
+  const reply = await portal.get("overview", { days: rangeDays, tz: portal.zone() });
+  setBusy("#refresh", false);
+  if (reply.ok) showReport(reply.body);
+  else if (reply.status !== 401) showNote(problem(reply), "bad"); // a 401 has locked the page, which asks for the key again
+}
+
+$("range").addEventListener("change", (event) => {
+  rangeDays = Number(event.target.value);
+  refreshOverview();
+});
+$("refresh").addEventListener("click", () => {
+  refreshHealth();
+  refreshOverview();
+});
+$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
+
+// The page stays hidden until the server accepts the admin key, and loads itself each time it opens. The services are checked alongside the
+// numbers, not before them: a slow service must not hold the numbers back.
+staff.guard(() => {
+  refreshHealth();
+  refreshOverview();
+});

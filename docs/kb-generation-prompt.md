@@ -7,7 +7,7 @@ Two prompts for ChatGPT. Together they create the knowledge base (25 IT-support 
 1. Open a new ChatGPT chat and paste **Prompt 1**. You may edit names and numbers in COMPANY FACTS first, but keep them consistent.
 2. ChatGPT sends 5 documents per batch. Type `NEXT` after each batch (5 batches in total).
 3. Save the files into `data/kb/` with the exact file names ChatGPT gives them. The `batch-1` to `batch-5` folders can stay as they are: ingest reads subfolders too.
-4. In the same chat, paste **Prompt 2**. Save the JSON it returns as `tests/eval_questions.json`.
+4. In the same chat, paste **Prompt 2**. Save the JSON it returns as `evals/questions.json`.
 5. Load the documents into Pinecone with `python -m app.rag.ingest` (setup steps are in `app/rag/README.md`).
 
 ## Why the documents are written this way
@@ -145,7 +145,7 @@ OUTPUT
 Paste this in the same chat after the 5th batch.
 
 ````text
-Now create the test questions for the 25 documents you wrote. Output ONE valid JSON array and nothing else: no comments, no trailing commas, no text around it. It will be saved as tests/eval_questions.json.
+Now create the test questions for the 25 documents you wrote. Output ONE valid JSON array and nothing else: no comments, no trailing commas, no text around it. It will be saved as evals/questions.json.
 
 Create exactly 33 items:
 - 18 with category "kb": answerable from ONE document. Mix the styles: formal, casual, very short, vague, typo-ridden, and a long story with the question at the end. Spread them over at least 15 different documents.

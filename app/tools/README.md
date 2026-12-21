@@ -2,7 +2,7 @@
 
 Things the agent can use besides the knowledge base.
 
-- `web_search.py` - Tavily web search. `search(query)` returns a list of `Document`, the same shape as KB search, so grading and answering treat both sources the same way. Each result has the snippet as `page_content`, and `source` (the page URL), `title`, `score` and `published_date` in `metadata`.
+- `web_search.py` - Tavily web search. `search(query)` returns a list of `Document`, the same shape as KB search, so grading and answering treat both sources the same way. Each result has the snippet as `page_content`, and `source` (the page URL), `title`, `score` and `published_date` in `metadata`. `usage()` reads the plan's credit count for the System Health page (see "Reading the credits" below).
 
 To add a new source (tickets, HR docs, SQL): add one file here with a `search(query)` function.
 
@@ -26,4 +26,8 @@ Only the search text is sent to Tavily. No documents and no knowledge base text 
 
 ## When it fails
 
-`search` raises `WebSearchError` with a plain message: wrong key, too many searches, plan limit used up, no internet, or an unreadable reply. The message never contains the key. The agent step that calls it catches the error, adds a line to the trace, and goes on without web evidence.
+`search` raises `WebSearchError` with a plain message: wrong key, too many searches, plan limit used up, no internet, or an unreadable reply. The message never contains the key. The error's `status` is the HTTP status Tavily answered with (`None` when it never answered, or the reply could not be read). The agent step that calls it catches the error, adds a line to the trace, and goes on without web evidence.
+
+## Reading the credits
+
+`usage()` gives the plan and how many credits are used, for the System Health page. It is a plain `GET` of Tavily's usage page: it costs no credit. But Tavily lets that page be read only **10 times in 10 minutes**, and past that it answers 429 (a limit on this page, not on searches). So never call it from something a page can trigger often. `app/control/system.py` keeps the answer for 5 minutes.

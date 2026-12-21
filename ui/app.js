@@ -509,13 +509,7 @@ $("delete-form").addEventListener("submit", async (event) => {
 
 $("sign-out").addEventListener("click", () => Auth.signOut());
 
-// Vault count (documents uploaded from this browser) and service status
-const readyDocs = docsStore.all().filter((d) => d.status === "ready").length;
-if (readyDocs) {
-  $("vault-count").textContent = readyDocs;
-  $("vault-count").hidden = false;
-  $("vault-docs").textContent = plural(readyDocs, "doc");
-}
+// Service status
 checkHealth().then((ok) => {
   $("service-dot").className = `status-dot ${ok ? "ok" : "bad"}`;
   $("service-text").textContent = ok ? "Service online" : "Service unreachable";

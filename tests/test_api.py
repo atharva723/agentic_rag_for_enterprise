@@ -1,12 +1,15 @@
 import asyncio
 import re
+import sqlite3
 import threading
+from contextlib import closing
 from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main as app_main
+from app.api.admin import MAX_UPLOAD_BYTES
 from app.api.streaming import stream
 from app.config import ROOT, get_settings
 from app.main import app
@@ -56,11 +59,22 @@ def test_the_page_files_are_served_and_always_rechecked_by_the_browser():
 def test_every_page_is_served_and_every_file_the_pages_load_exists():
     """The pages link to each other and load scripts, styles and images by relative path. One missing file breaks a page."""
     pages = sorted((ROOT / "ui").glob("*.html"))
-    assert {p.name for p in pages} >= {"index.html", "chat.html", "login.html", "vault.html", "settings.html"}
+    assert {p.name for p in pages} >= {"index.html", "chat.html", "login.html", "overview.html", "executions.html", "sessions.html", "failures.html", "kb.html", "evals.html", "health.html"}
     for page in pages:
         assert client.get(f"/{page.name}").status_code == 200, page.name
         for target in LOCAL_LINK.findall(page.read_text(encoding="utf-8")):
             assert client.get(f"/{target}").status_code == 200, f"{page.name} links to {target}"
+
+
+STAFF_PAGES = {
+    "overview.html": "overview.js",
+    "executions.html": "executions.js",
+    "sessions.html": "sessions.js",
+    "failures.html": "failures.js",
+    "kb.html": "kb.js",
+    "evals.html": "evals.js",
+    "health.html": "health.js",
+}  # each staff page and its own script
 
 
 def test_sign_in_pages_load_the_library_then_auth_then_their_own_script_and_staff_pages_do_not_load_auth():
@@ -69,25 +83,98 @@ def test_sign_in_pages_load_the_library_then_auth_then_their_own_script_and_staf
     for page, own in (("chat.html", ["staff.js", "app.js"]), ("login.html", ["login.js"])):
         scripts = re.findall(r'<script src="([^"]+)"', (ROOT / "ui" / page).read_text(encoding="utf-8"))
         assert scripts == ["vendor/supabase.js", "common.js", "auth.js", *own], page
-    for page in ("vault.html", "settings.html"):
+    for page in STAFF_PAGES:
         assert "auth.js" not in (ROOT / "ui" / page).read_text(encoding="utf-8"), page
 
 
 def test_a_normal_user_is_asked_for_the_admin_key_before_any_staff_page_opens():
-    """The Vault starts hidden behind a "Staff only" card, so typing its address shows nothing either. Every link to it on a page that loads
-    staff.js carries data-staff, so a click asks for the key on the spot. (The landing page's footer link has no script: the Vault asks itself.)"""
-    vault = (ROOT / "ui" / "vault.html").read_text(encoding="utf-8")
-    assert re.search(r'<body class="[^"]*\bgated\b', vault), "the vault must start hidden"
-    assert re.findall(r'<script src="([^"]+)"', vault) == ["common.js", "staff.js", "vault.js"]  # vault.js asks staff.js the moment it starts
-    for page in ("chat.html", "settings.html"):
+    """The staff pages start hidden behind a "Staff only" card, so typing an address shows nothing either. Every link to one on a page that
+    loads staff.js carries data-staff, so a click asks for the key on the spot. (The landing page's footer link has no script: the page asks
+    for the key itself.)"""
+    for page, own in STAFF_PAGES.items():
         html = (ROOT / "ui" / page).read_text(encoding="utf-8")
-        links = re.findall(r'<a\b[^>]*\bhref="vault\.html"[^>]*>', html)
-        assert links and all("data-staff" in link for link in links), f"{page} has a link to the vault that does not ask for the key"
+        assert re.search(r'<body class="[^"]*\bgated\b', html), f"{page} must start hidden"
+        scripts = re.findall(r'<script src="([^"]+)"', html)
+        assert scripts[:2] == ["common.js", "staff.js"] and scripts[-1] == own, page  # the page script asks staff.js the moment it starts
+        assert scripts == ["common.js", "staff.js", "portal.js", own], page  # the portal pages share portal.js
+    for page in ("chat.html", *STAFF_PAGES):
+        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
+        links = re.findall(r'<a\b[^>]*\bhref="(?:overview|executions|sessions|failures|kb|evals|health)\.html[^"]*"[^>]*>', html)
+        assert links and all("data-staff" in link for link in links), f"{page} has a link to a staff page that does not ask for the key"
         assert '<script src="staff.js">' in html, page
 
 
+def test_every_staff_page_has_the_same_menu_and_marks_only_itself():
+    menus = {}
+    for page in STAFF_PAGES:
+        nav = re.search(r'<nav class="page-nav".*?</nav>', (ROOT / "ui" / page).read_text(encoding="utf-8"), re.S).group()
+        links = re.findall(r'<a href="([^"]+)"([^>]*)>([^<]+)</a>', nav)
+        menus[page] = [(href, label) for href, _, label in links]
+        assert [href for href, attrs, _ in links if 'aria-current="page"' in attrs] == [page], page
+    assert len({tuple(menu) for menu in menus.values()}) == 1
+    assert [label for _, label in menus["kb.html"]] == ["Chat Workspace", "Overview", "Executions", "Sessions", "Failures", "Knowledge Base", "Evaluation", "System Health"]
+
+
+def test_every_element_a_staff_page_script_asks_for_is_on_that_page_and_the_key_is_typed_into_the_shared_box_only():
+    """A script that asks for an id its page does not have stops at that line, and the page stays empty. Pages and scripts change
+    separately, so this is where a renamed or removed element gets noticed. No staff page has an admin key field of its own: the
+    key is typed into the box of staff.js only."""
+    asks = re.compile(r'\$\("([\w-]+)"\)|\b(?:setBusy|isBusy)\("#([\w-]+)"')
+    for page, own in STAFF_PAGES.items():
+        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
+        ids = set(re.findall(r'\bid="([^"]+)"', html))
+        for script in ("staff.js", own):
+            wanted = {by_id or by_selector for by_id, by_selector in asks.findall((ROOT / "ui" / script).read_text(encoding="utf-8"))}
+            assert wanted <= ids, f"{script} asks for {sorted(wanted - ids)}, which {page} does not have"
+        assert 'type="password"' not in html, page
+
+
+def test_every_staff_route_a_page_script_asks_for_exists_and_every_page_a_script_links_to_is_there():
+    """The page scripts are checked in a browser, so a mistyped route or page name would only show as an empty page. A route that does not
+    exist is a 404, and one that does is a 401 without the key (the key is checked before anything runs, so no service is touched)."""
+    asked = set()
+    for script in STAFF_PAGES.values():
+        asked |= set(re.findall(r"portal\.get\(\s*[`\"']([a-z]+)", (ROOT / "ui" / script).read_text(encoding="utf-8")))
+    assert asked == {"overview", "executions", "sessions", "failures", "kb", "evals", "health"}  # every staff page asks for its own data
+    for route in sorted(asked):
+        assert client.get(f"/api/staff/{route}").status_code == 401, route
+    for script in sorted((ROOT / "ui").glob("*.js")):
+        for page in re.findall(r"\b([a-z]+\.html)\b", script.read_text(encoding="utf-8")):
+            assert (ROOT / "ui" / page).exists(), f"{script.name} links to {page}, which is not there"
+
+
+def test_a_table_row_that_looks_clickable_opens_when_clicked_anywhere_on_it():
+    """A row with the `clickable` class shows a pointer over its whole width, so a click must open it anywhere, not only on the button inside it
+    (the button is for the keyboard). The Evaluation rows once opened from the button alone."""
+    for script in sorted((ROOT / "ui").glob("*.js")):
+        text = script.read_text(encoding="utf-8")
+        if 'classList.add("clickable")' in text or 'className: "clickable"' in text:
+            assert 'tr.addEventListener("click"' in text, script.name
+
+
+def test_the_filter_menus_of_the_list_pages_only_offer_what_the_server_accepts():
+    """A menu value the server refuses would leave the list empty with an error. The empty choice means "no filter": the page leaves that
+    parameter out. These routes only read the audit file."""
+    menus = {
+        "executions.html": ("executions", {"f-days": "days", "f-status": "status", "f-source": "source"}),
+        "sessions.html": ("sessions", {"f-days": "days"}),
+        "failures.html": ("failures", {"f-days": "days", "f-kind": "kind"}),
+    }
+    for page, (route, params) in menus.items():
+        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
+        for select, param in params.items():
+            menu = re.search(rf'<select[^>]*id="{select}".*?</select>', html, re.S).group()
+            values = [value for value in re.findall(r'<option value="([^"]*)"', menu) if value]
+            assert values, f"{page} {select}"
+            for value in values:
+                assert client.get(f"/api/staff/{route}", params={param: value}, headers=ADMIN).status_code == 200, f"{page}: {select}={value}"
+    for source in [*(ROOT / "ui").glob("*.html"), *(ROOT / "ui").glob("*.js")]:  # a link that opens the Failures page with a kind chosen
+        for kind in re.findall(r"failures\.html\?kind=(\w+)", source.read_text(encoding="utf-8")):
+            assert client.get("/api/staff/failures", params={"kind": kind}, headers=ADMIN).status_code == 200, f"{source.name}: kind={kind}"
+
+
 def test_no_page_loads_two_scripts_that_declare_the_same_name():
-    """The scripts of one page share one global space. A second `function send` silently replaces the first (vault.js had one), so a helper
+    """The scripts of one page share one global space. A second `function send` silently replaces the first (the Knowledge Base script had one), so a helper
     added to common.js could break a page that still looked fine."""
     top_level = re.compile(r"^(?:async\s+)?function\*?\s+(\w+)|^(?:const|let|var|class)\s+(\w+)", re.MULTILINE)
     for page in sorted((ROOT / "ui").glob("*.html")):
@@ -218,6 +305,53 @@ def test_an_unreadable_upload_is_a_clear_422_and_leaves_no_file(monkeypatch, tmp
     assert res.status_code == 422
     assert "No readable text" in res.json()["detail"]
     assert not (tmp_path / "uploads" / "blank.md").exists()
+
+
+def audit_uploads():
+    with closing(sqlite3.connect(get_settings().audit_db)) as con:
+        con.row_factory = sqlite3.Row
+        return [dict(row) for row in con.execute("SELECT * FROM ingest_log ORDER BY id")]
+
+
+def test_a_good_upload_is_logged_with_its_size_and_chunks(monkeypatch):
+    monkeypatch.setattr("app.api.admin.ingest_file", lambda path: 3)
+    client.post("/api/ingest", headers=ADMIN, files={"file": ("vpn.md", b"# VPN")})
+    (row,) = audit_uploads()
+    assert (row["file_name"], row["status"], row["size_bytes"], row["chunks"], row["error"]) == ("vpn.md", "ok", 5, 3, None)
+    assert row["duration_ms"] is not None
+
+
+def test_every_way_an_upload_can_fail_is_logged_with_the_reason(monkeypatch):
+    def unreadable(path):
+        raise ValueError("No readable text found in blank.md")
+
+    def knowledge_base_down(path):
+        raise RuntimeError("PINECONE_API_KEY is missing")
+
+    monkeypatch.setattr("app.api.admin.ingest_file", unreadable)
+    assert client.post("/api/ingest", headers=ADMIN, files={"file": ("tool.exe", b"x")}).status_code == 400
+    assert client.post("/api/ingest", headers=ADMIN, files={"file": ("big.pdf", b"x" * (MAX_UPLOAD_BYTES + 1))}).status_code == 413
+    assert client.post("/api/ingest", headers=ADMIN, files={"file": ("blank.md", b" ")}).status_code == 422
+    monkeypatch.setattr("app.api.admin.ingest_file", knowledge_base_down)
+    quiet = TestClient(app, raise_server_exceptions=False)
+    assert quiet.post("/api/ingest", headers=ADMIN, files={"file": ("vpn.md", b"# VPN")}).status_code == 500  # the page gets a plain 500...
+    rows = audit_uploads()
+    assert [(row["file_name"], row["status"]) for row in rows] == [("tool.exe", "rejected"), ("big.pdf", "rejected"), ("blank.md", "failed"), ("vpn.md", "failed")]
+    assert rows[0]["error"] == "Unsupported file type" and "10 MB" in rows[1]["error"] and rows[1]["size_bytes"] is None
+    assert "No readable text" in rows[2]["error"] and rows[3]["error"] == "RuntimeError: PINECONE_API_KEY is missing"  # ...and staff get the reason
+
+
+def test_a_refused_key_logs_nothing_and_a_problem_with_the_audit_file_changes_nothing_for_the_uploader(monkeypatch):
+    monkeypatch.setattr("app.api.admin.ingest_file", lambda path: 3)
+    assert client.post("/api/ingest", files={"file": ("vpn.md", b"# VPN")}).status_code == 401
+    assert not get_settings().audit_db.exists()  # refused before anything was read
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("app.audit.write_ingest", locked)
+    res = client.post("/api/ingest", headers=ADMIN, files={"file": ("vpn.md", b"# VPN")})
+    assert res.status_code == 200 and res.json() == {"file": "vpn.md", "chunks": 3}
 
 
 def test_the_open_chat_route_is_gone_so_every_question_needs_a_sign_in():

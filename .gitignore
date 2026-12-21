@@ -10,3 +10,4 @@ __pycache__/
 # created at run time
 data/uploads/
 data/audit.db
+data/evals/

@@ -5,8 +5,11 @@ The stand-in enforces the same privacy rule as supabase/schema.sql (a signed-in 
 """
 import json
 import re
+import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -198,6 +201,16 @@ def titles(name="ana"):
     return [chat["title"] for chat in web.get("/api/conversations").json()]
 
 
+def audit_rows():
+    """Every row in the audit file, busy and failed runs included (audit.recent() shows only answered questions)."""
+    path = get_settings().audit_db
+    if not path.exists():
+        return []
+    with closing(sqlite3.connect(path)) as con:
+        con.row_factory = sqlite3.Row
+        return [dict(row) for row in con.execute("SELECT * FROM query_audit ORDER BY id")]
+
+
 # ---- a chat: create, list, rename, delete -----------------------------------------------------------------------------------
 
 
@@ -363,6 +376,56 @@ def test_the_audit_log_records_who_asked_and_in_which_chat():
     assert (row["question"], row["user_id"], row["conversation_id"]) == ("How do I connect to the VPN?", ANA, chat_id)
 
 
+def test_a_watched_question_leaves_a_full_record_that_agrees_with_the_saved_message(store, monkeypatch):
+    def agent_with_everything(question, history, on_step=None, web=False):
+        on_step({"step": "route_question", "status": "start", "label": "Understanding your question…"})
+        on_step({"step": "route_question", "status": "done", "lines": ["Router → KB"]})
+        return {
+            "answer": "Use NovaConnect.", "source_used": "private_kb", "trace": ["Router → KB"], "tokens": {"fast-model": 400},
+            "citations": [{"source": "vpn.md", "type": "kb", "title": "VPN Guide"}],
+            "docs": [SimpleNamespace(page_content="Use NovaConnect.", metadata={"source": "vpn.md", "score": 0.9})],
+            "route": "kb", "query": "vpn", "public": False, "grade": "good", "retries": 0,
+        }  # fmt: skip
+
+    monkeypatch.setattr("app.api.chat.ask", agent_with_everything)
+    chat_id = new_chat()
+    stream(chat_id, "How do I connect to the VPN?", web=True)
+    (row,) = audit_rows()
+    assert (row["status"], row["web_requested"], row["user_id"], row["conversation_id"]) == ("ok", 1, ANA, chat_id)
+    assert row["latency_ms"] == store.messages[-1]["latency_ms"]  # the audit record and the saved message give the same time
+    assert json.loads(row["tokens_json"]) == {"fast-model": 400}
+    detail = json.loads(row["detail_json"])
+    assert [step["step"] for step in detail["steps"]] == ["route_question"] and detail["steps"][0]["lines"] == ["Router → KB"]
+    assert detail["decision"]["grade"] == "good" and (detail["evidence"][0]["source"], detail["evidence"][0]["score"]) == ("vpn.md", 0.9)
+
+
+def test_the_plain_route_records_everything_except_the_timeline():
+    chat_id = new_chat()
+    say(chat_id, "How do I connect to the VPN?")
+    (row,) = audit_rows()
+    assert row["status"] == "ok" and row["latency_ms"] is not None
+    assert row["detail_json"] is None or "steps" not in json.loads(row["detail_json"])  # only the live route is watched
+
+
+def test_a_problem_with_the_audit_file_never_costs_the_person_their_answer(store, monkeypatch):
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(audit, "write_audit", locked)
+    chat_id = new_chat()
+    plain, streamed = say(chat_id, "Plain route"), stream(chat_id, "Live route")
+    assert plain.status_code == 200 and plain.json()["saved"] is True
+    assert parse_events(streamed.text)[-1][0] == "answer"
+    assert [m["role"] for m in store.messages] == ["user", "assistant"] * 2  # both were answered and saved
+
+
+def test_a_chat_that_is_not_yours_leaves_no_audit_record(agent):
+    chat_id = new_chat("ana")
+    stream(chat_id, "Ben tries Ana's chat", name="ben")
+    say(NOBODYS_CHAT, "Anyone there?")
+    assert agent.calls == [] and audit_rows() == []  # refused before the agent ran, so there is no run to record
+
+
 def test_a_question_is_only_a_question_between_2_and_3000_characters(agent):
     chat_id = new_chat()
     for question in ("?", "x" * 3001):
@@ -492,7 +555,7 @@ def test_when_supabase_is_down_the_chat_routes_say_503_and_try_again(supabase):
 # ---- the agent has a problem ------------------------------------------------------------------------------------------------
 
 
-def test_the_ai_being_busy_is_a_plain_429_and_nothing_is_saved_or_audited(store, monkeypatch):
+def test_the_ai_being_busy_is_a_plain_429_nothing_is_saved_and_the_run_is_recorded_as_busy(store, monkeypatch):
     chat_id = new_chat()
 
     class Busy(Exception):
@@ -504,10 +567,13 @@ def test_the_ai_being_busy_is_a_plain_429_and_nothing_is_saved_or_audited(store,
     monkeypatch.setattr("app.api.chat.ask", busy)
     reply = say(chat_id, "A question")
     assert reply.status_code == 429 and "busy" in reply.json()["detail"] and "tokens per day" not in reply.text
-    assert store.messages == [] and audit.recent() == []
+    assert store.messages == [] and audit.recent() == []  # not an answered question, so not in the list staff already know
+    (row,) = audit_rows()
+    assert (row["status"], row["source_used"], row["question"]) == ("busy", "none", "A question")
+    assert "tokens per day limit reached" in row["error"]  # staff see the provider's own words. The person did not
 
 
-def test_an_agent_crash_is_a_plain_500_and_nothing_is_saved(store, monkeypatch):
+def test_an_agent_crash_is_a_plain_500_nothing_is_saved_and_the_reason_is_recorded(store, monkeypatch):
     chat_id = new_chat()
 
     def broken(question, history):
@@ -517,6 +583,8 @@ def test_an_agent_crash_is_a_plain_500_and_nothing_is_saved(store, monkeypatch):
     reply = TestClient(app, raise_server_exceptions=False).post(f"/api/conversations/{chat_id}/messages", json={"question": "A question"})
     assert reply.status_code == 500 and "secret internal detail" not in reply.text
     assert store.messages == []
+    (row,) = audit_rows()
+    assert row["status"] == "error" and "secret internal detail" in row["error"]  # only staff can read the record
 
 
 # ---- sign-in is required ----------------------------------------------------------------------------------------------------
@@ -716,7 +784,9 @@ def test_a_busy_ai_service_ends_the_stream_with_an_error_event_and_the_question_
     (first, last) = parse_events(res.text)
     assert first == ("step", agent.steps[0]) and last[0] == "error" and last[1]["status"] == 429
     assert "busy" in last[1]["detail"] and "tokens per day" not in res.text  # no provider details leak
-    assert store.messages == [] and audit.recent() == []
+    assert store.messages == [] and audit.recent() == []  # not an answered question
+    (row,) = audit_rows()
+    assert row["status"] == "busy" and json.loads(row["detail_json"])["steps"][0]["failed"] is True  # the step that had started when the AI said no
     monkeypatch.setattr("app.api.chat.ask", agent)
     assert parse_events(stream(chat_id, "Two").text)[-1][0] == "answer"  # the busy one was given back, so the limit of 1 still has room
 
@@ -732,6 +802,8 @@ def test_an_agent_crash_ends_the_stream_with_a_plain_error_and_no_details(store,
     assert parse_events(res.text) == [("error", {"status": 500, "detail": INTERNAL_ERROR})]
     assert "secret internal detail" not in res.text and store.messages == []
     assert "secret internal detail" in caplog.text  # only in our own log
+    (row,) = audit_rows()
+    assert row["status"] == "error" and "secret internal detail" in row["error"]  # and in the record only staff can read
 
 
 def test_a_streamed_answer_is_still_returned_when_it_cannot_be_saved(store):

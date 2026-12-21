@@ -1,11 +1,11 @@
-// Staff access. The staff pages (the Knowledge Vault) open only for someone who has the admin key, and the server checks the key first.
-// - A link marked data-staff (Staff Vault, Staff & Documents) asks for the key on the spot and opens the page once the key is accepted.
+// Staff access. The staff pages (Overview, Executions, the Knowledge Base) open only for someone who has the admin key, and the server checks the key first.
+// - A link marked data-staff (Staff Portal, and the portal's menu) asks for the key on the spot and opens the page once the key is accepted.
 // - A staff page calls staff.guard(). It starts hidden (body.gated, with a #gate card in its place) and shows only after the server accepts the key.
 // The key stays in this tab's session storage (adminKey in common.js) and goes only to our own server. All this keeps the page away from
 // people without the key. The real lock is on the server: uploads and the question log answer 401 without it.
 
 const staff = (() => {
-  const VAULT_TEXT = "The Knowledge Vault is for IT staff. Enter the admin key to open it.";
+  const STAFF_TEXT = "The Staff Portal is for IT staff. Enter the admin key to open it.";
 
   let ui = null; // the key dialog, built the first time it is needed
   let waiting = null; // the open dialog's answer: true once the server accepted the key, false if the person backed out
@@ -90,7 +90,7 @@ const staff = (() => {
 
   // ---- for a staff page: hidden until the server accepts the key ----
 
-  function showGate(text = VAULT_TEXT) {
+  function showGate(text = STAFF_TEXT) {
     $("gate-title").textContent = "Staff only";
     $("gate-text").textContent = text;
     $("gate-actions").hidden = false;
@@ -99,6 +99,7 @@ const staff = (() => {
 
   function reveal() {
     document.body.classList.remove("gated");
+    document.querySelector(".page-nav [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the menu scrolls sideways: show the page we are on
     whenOpen?.();
   }
 

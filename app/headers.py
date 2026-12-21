@@ -22,7 +22,7 @@ def page_headers(supabase_url: str) -> dict[str, str]:
             "default-src 'self'",
             "script-src 'self'",  # our own files only: no inline scripts, no eval
             "style-src 'self' https://fonts.googleapis.com",
-            "style-src-attr 'unsafe-inline'",  # a few style="..." attributes in the landing, Vault and Settings pages. A <style> block is still refused
+            "style-src-attr 'unsafe-inline'",  # a few style="..." attributes in the landing and Knowledge Base pages. A <style> block is still refused
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data:",  # data: is the landing page's paper and felt textures
             f"connect-src 'self' {supabase_origin(supabase_url)}".strip(),  # our server, and Supabase for the sign-in

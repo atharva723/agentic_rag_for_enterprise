@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from app import audit
 from app.agent import llm
 from app.api import limits
 from app.config import get_settings
@@ -62,6 +63,15 @@ def rate_limits_off(monkeypatch):
     limits.calls.reset()
 
 
+@pytest.fixture(autouse=True)
+def audit_stays_on_this_machine(monkeypatch):
+    """Audit records are copied to Supabase in the background when the secret key is set, and a developer's .env has one. No test may ever do
+    that for real, so copying is off and the background worker never starts. The tests of the copying (test_audit_sync.py) turn it on
+    themselves, against a fake Supabase."""
+    monkeypatch.setattr(get_settings(), "audit_sync", False)
+    monkeypatch.setattr(audit, "BACKGROUND", False)
+
+
 def fake_embed(texts, *, query=False):
     """Word-overlap vectors: texts that share words get similar vectors. Always the same for the same text."""
     out = []
@@ -74,13 +84,34 @@ def fake_embed(texts, *, query=False):
     return out
 
 
+class FakeApiError(Exception):
+    """Stands in for the errors Pinecone's client raises: they carry the HTTP status of the reply."""
+
+    def __init__(self, status_code, message="fake"):
+        super().__init__(f"[{status_code}] {message}")
+        self.status_code = status_code
+
+
 class FakeIndex:
-    """Remembers records per namespace and answers the few calls store.py makes."""
+    """Remembers records per namespace and answers the few calls store.py makes. `log` lists the writes in the order they happened."""
 
     def __init__(self):
         self.data = {}  # namespace -> {id: record}
+        self.log = []  # ("upsert", count) and ("delete", ids or "all")
+        self.closed = 0  # how many times the handle was closed
+        self.stats_error = None  # an exception describe_index_stats raises
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        self.closed += 1
 
     def upsert(self, *, vectors, namespace="", **_):
+        self.log.append(("upsert", len(vectors)))
         self.data.setdefault(namespace, {}).update({v["id"]: v for v in vectors})
 
     def query(self, *, top_k, vector, namespace="", include_metadata=False, **_):
@@ -91,16 +122,30 @@ class FakeIndex:
         matches = [SimpleNamespace(id=r["id"], score=score(r), metadata=dict(r["metadata"])) for r in best]
         return SimpleNamespace(matches=matches)
 
-    def delete(self, *, delete_all=False, filter=None, namespace="", **_):
+    def list(self, *, prefix="", namespace="", **_):
+        """Ids that start with the prefix, two to a page like a real index pages them. A namespace that does not exist is simply empty."""
+        ids = sorted(i for i in self.data.get(namespace, {}) if i.startswith(prefix or ""))
+        for start in range(0, len(ids), 2):
+            yield SimpleNamespace(vectors=[SimpleNamespace(id=i) for i in ids[start : start + 2]])
+
+    def delete(self, *, ids=None, delete_all=False, namespace="", **_):
         records = self.data.get(namespace, {})
         if delete_all:
+            self.log.append(("delete", "all"))
             records.clear()
-        elif filter:
-            ((field, condition),) = filter.items()
-            for record_id in [i for i, r in records.items() if r["metadata"].get(field) == condition["$eq"]]:
-                del records[record_id]
+        else:
+            self.log.append(("delete", list(ids)))
+            for record_id in ids:
+                records.pop(record_id, None)  # an id that is not there is ignored, as in Pinecone
+
+    def fetch(self, *, ids, namespace="", **_):
+        """The records for these ids (the ones that exist), with their metadata, as {id: vector} like a real index answers."""
+        records = self.data.get(namespace, {})
+        return SimpleNamespace(vectors={i: SimpleNamespace(id=i, metadata=dict(records[i]["metadata"])) for i in ids if i in records})
 
     def describe_index_stats(self):
+        if self.stats_error:
+            raise self.stats_error
         counts = {ns: SimpleNamespace(vector_count=len(records)) for ns, records in self.data.items() if records}
         return SimpleNamespace(namespaces=counts)
 
@@ -110,15 +155,25 @@ class FakePinecone:
 
     def __init__(self):
         self.live, self.dimension, self.created, self.deleted = None, None, [], []
+        self.ready, self.state, self.describe_error = True, "Ready", None  # what describe() says about the index, or the error it raises
         self.indexes = SimpleNamespace(
             exists=lambda name: self.live is not None,
             create=self._create,
-            describe=lambda name: SimpleNamespace(host="fake-host", dimension=self.dimension),
+            describe=self._describe,
             delete=lambda name: self.deleted.append(name),
         )
 
     def __call__(self, *, api_key):
         return self
+
+    def _describe(self, name):
+        if self.describe_error:
+            raise self.describe_error
+        if self.live is None:
+            raise FakeApiError(404, "Resource not found")
+        return SimpleNamespace(
+            name=name, host="fake-host", dimension=self.dimension, status=SimpleNamespace(ready=self.ready, state=self.state), deletion_protection="enabled"
+        )
 
     def index(self, *, host):
         return self.live
@@ -212,3 +267,48 @@ def supabase(monkeypatch):
     supabase_client._http.cache_clear()
     yield fake
     supabase_client._http.cache_clear()
+
+
+# ---- the evaluation tests (evals/): each of those modules asks for the first two with pytestmark = pytest.mark.usefixtures(...) ----------
+
+
+@pytest.fixture
+def results_folder(tmp_path, monkeypatch):
+    """The folder `python -m evals` saves into is a temporary one, so no test writes into the real data/evals/. TOP_K is 4, whatever .env says."""
+    folder = tmp_path / "evals"
+    monkeypatch.setattr(get_settings(), "eval_dir", folder)
+    monkeypatch.setattr(get_settings(), "top_k", 4)
+    return folder
+
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    """Note the pauses of an agent run instead of sleeping, so no test is slow. A test that cares asks for this fixture by name to read them."""
+    from evals import runner
+
+    pauses = []
+    monkeypatch.setattr(runner.time, "sleep", pauses.append)
+    return pauses
+
+
+@pytest.fixture
+def perfect_kb(pinecone):
+    """A fake knowledge base in which every company question finds its own files: each expected file holds the question as its text."""
+    from langchain_core.documents import Document
+
+    from evals import runner
+
+    store.add_chunks([Document(page_content=q["question"], metadata={"source": name}) for q in runner.load("questions").values() for name in q["expected_files"]])
+
+
+@pytest.fixture
+def eval_table(supabase, monkeypatch):
+    """Copying of evaluation runs switched on, against a fake Supabase that holds the eval_runs table."""
+    from eval_helpers import SECRET, EvalTable
+
+    table = EvalTable()
+    supabase.router = table.handle
+    settings = get_settings()
+    monkeypatch.setattr(settings, "supabase_secret_key", SECRET)
+    monkeypatch.setattr(settings, "audit_sync", True)
+    return table

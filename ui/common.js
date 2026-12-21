@@ -1,4 +1,4 @@
-// Helpers shared by the chat, vault, settings and login pages.
+// Helpers shared by the chat, staff and login pages.
 const $ = (id) => document.getElementById(id);
 
 // What each way of answering is called on the page.
@@ -139,10 +139,6 @@ const adminKey = {
 };
 const adminHeaders = () => ({ "X-Admin-Key": adminKey.get() });
 
-// Documents uploaded from this browser (the vault list and the count badge in the chat header).
-const DOCS_KEY = "rag.docs";
-const docsStore = { all: () => load(DOCS_KEY, []), save: (docs) => save(DOCS_KEY, docs) };
-
 const formatSize = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const formatKind = (name) => ((name.split(".").pop() || "").toLowerCase());
 
@@ -156,7 +152,7 @@ function friendlyDate(ts) {
   return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
-// A server health dot used by the chat sidebar and the settings page.
+// A server health dot used by the chat sidebar.
 async function checkHealth() {
   const reply = await call("/api/health", {}, 8000);
   return reply.ok && reply.body.status === "ok";

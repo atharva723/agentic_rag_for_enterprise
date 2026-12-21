@@ -5,7 +5,9 @@ __pycache__
 .pytest_cache
 data/uploads
 data/audit.db
+data/evals
 tests
+evals
 docs
 notebooks
 BRD

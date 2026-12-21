@@ -41,7 +41,7 @@ const serverSays = (status, body) => {
   sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
   same(await staff.check("any"), { ok: false, status: 0, body: {} }, "a failed fetch does not throw");
 
-  const link = { href: "http://localhost/vault.html" };
+  const link = { href: "http://localhost/kb.html" };
   const clickOn = (target, extra = {}) => ({ button: 0, defaultPrevented: false, target, prevented: false, preventDefault() { this.prevented = true; }, ...extra });
   const onStaffLink = { closest: (selector) => (selector === "a[data-staff]" ? link : null) };
   let asked = 0;
@@ -62,7 +62,7 @@ const serverSays = (status, body) => {
   for (const extra of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { defaultPrevented: true }]) {
     event = clickOn(onStaffLink, extra);
     await handlers.click(event);
-    assert.ok(!event.prevented && asked === 0, `${JSON.stringify(extra)} is left alone: the Vault asks for the key itself`);
+    assert.ok(!event.prevented && asked === 0, `${JSON.stringify(extra)} is left alone: the page asks for the key itself`);
   }
   event = clickOn({ closest: () => null });
   await handlers.click(event);

@@ -1,4 +1,5 @@
 """Starts the web app: the API under /api and the chat page at /."""
+import asyncio
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -7,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app import audit
-from app.api import account, admin, chat, conversations, streaming
+from app.api import account, admin, chat, control, conversations, streaming
 from app.config import ROOT, get_settings
 from app.headers import page_headers
 from app.rag import store
@@ -39,9 +40,11 @@ def trim_audit() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     trim_audit()
+    audit.start_sync()  # records an earlier run left waiting are copied to Supabase, in the background
     threading.Thread(target=warm_up, daemon=True).start()  # in the background, so the server is ready at once
     yield
     await streaming.wait_for_jobs()  # an answer still being made finishes and saves before the process ends
+    await asyncio.to_thread(audit.stop_sync)  # and the last audit records are copied to Supabase, so nothing waits for the next start
 
 
 class PageFiles(StaticFiles):
@@ -58,6 +61,7 @@ class PageFiles(StaticFiles):
 app = FastAPI(title="IT Support Agentic RAG Copilot", lifespan=lifespan)
 app.include_router(chat.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
+app.include_router(control.router, prefix="/api")
 app.include_router(account.router, prefix="/api")
 app.include_router(conversations.router, prefix="/api")
 app.mount("/", PageFiles(directory=ROOT / "ui", html=True), name="ui")

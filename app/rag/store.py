@@ -3,6 +3,7 @@ import hashlib
 import logging
 import re
 import threading
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from langchain_core.documents import Document
@@ -14,6 +15,14 @@ log = logging.getLogger(__name__)
 
 CLOUD, REGION = "aws", "us-east-1"  # the only place the free Pinecone plan can run
 BATCH = 100  # chunks per upload request
+DELETE_BATCH = 1000  # ids per delete request (the most Pinecone takes)
+FETCH_BATCH = 100  # ids per fetch request, when the staff page asks what the files are called
+LIST_LIMIT = 20_000  # the most chunk ids read to list the files. A bigger namespace is cut there, and the page says so
+
+
+class IndexProblem(RuntimeError):
+    """The index cannot be used and the reason is ours to explain: no key, a name that is not allowed, or no such index. Only status() and
+    inventory() raise it. The message is plain text and never holds a key."""
 
 
 # ---- embeddings -------------------------------------------------------------
@@ -109,6 +118,108 @@ def _has_chunks(index, namespace: str) -> bool:
     return bool(summary and summary.vector_count)
 
 
+def model_loaded() -> bool:
+    """Is the embedding model already in memory? It loads in the background after start-up. Asking never loads it."""
+    return _load_model.cache_info().currsize > 0
+
+
+def _describe():
+    """The index's name, the Pinecone client and what describe() says. Raises IndexProblem (a plain message) when there is no key, the index
+    name is not allowed or the index does not exist. Pinecone's own errors (a refused key, no network) are let through for the caller."""
+    try:
+        name, pc = _index_name(), _pc()
+    except RuntimeError as exc:  # the name is not allowed, or there is no key
+        raise IndexProblem(str(exc)) from exc
+    try:
+        info = pc.indexes.describe(name)
+    except Exception as exc:
+        if getattr(exc, "status_code", None) == 404:
+            raise IndexProblem(f"Pinecone index '{name}' does not exist yet. Create it by running: python -m app.rag.ingest") from exc
+        raise
+    return name, pc, info
+
+
+def _facts(name: str, info, counts: dict) -> dict:
+    namespace = get_settings().pinecone_namespace
+    in_namespace = counts.get(namespace)
+    loaded = model_loaded()
+    return {
+        "index": name,
+        "namespace": namespace,
+        "ready": bool(getattr(info.status, "ready", False)),
+        "state": getattr(info.status, "state", None),
+        "dimension": info.dimension,
+        "chunks": in_namespace.vector_count if in_namespace else 0,
+        "protected": getattr(info, "deletion_protection", None) == "enabled",
+        "model_loaded": loaded,
+        "model_dimension": _size() if loaded else None,
+    }
+
+
+def status() -> dict:
+    """Read-only facts about the index, for the staff health page. Nothing is created, changed or deleted.
+
+    The embedding model is never loaded for this (that takes about 20 seconds and a lot of memory), so `model_dimension` is filled in only
+    once the model is loaded anyway, and is None until then. Raises IndexProblem like inventory() does."""
+    name, pc, info = _describe()
+    with pc.index(host=info.host) as index:  # closed again at the end: this runs every half minute, so it must not leave connections open
+        counts = index.describe_index_stats().namespaces or {}
+    return _facts(name, info, counts)
+
+
+def _prefix_of(chunk_id: str) -> str:
+    """"<file>::0003" belongs to "<file>". An id without the "::" is its own file."""
+    return chunk_id.rpartition("::")[0] or chunk_id
+
+
+def _documents(index, namespace: str) -> tuple[list[dict], bool]:
+    """One entry per file stored, read from the chunks: {"source", "title", "chunks", "updated_at"}. Only reads. The ids of the namespace are
+    listed (an id says which file a chunk belongs to), then one chunk per file is fetched for the file's own name, title and the time it was
+    loaded (None for a file loaded before the time was kept). The second value is True when the namespace holds more than LIST_LIMIT
+    chunks: the list is then cut, and says so."""
+    chunks: dict[str, int] = {}  # file id prefix -> how many chunks it has
+    first: dict[str, str] = {}  # file id prefix -> the id of its first chunk
+    seen, cut = 0, False
+    for page in index.list(namespace=namespace):
+        for vector in page.vectors:
+            seen += 1
+            if seen > LIST_LIMIT:
+                cut = True
+                break
+            prefix = _prefix_of(vector.id)
+            chunks[prefix] = chunks.get(prefix, 0) + 1
+            first[prefix] = min(vector.id, first.get(prefix, vector.id))
+        if cut:
+            break
+    ids = list(first.values())
+    described: dict[str, dict] = {}
+    for start in range(0, len(ids), FETCH_BATCH):
+        for vector in index.fetch(ids=ids[start : start + FETCH_BATCH], namespace=namespace).vectors.values():
+            described[_prefix_of(vector.id)] = vector.metadata or {}
+    documents = []
+    for prefix, count in chunks.items():
+        meta = described.get(prefix, {})  # a file deleted between listing and fetching has no metadata: it is shown by its id
+        documents.append(
+            {
+                "source": meta["source"] if isinstance(meta.get("source"), str) and meta["source"] else prefix,
+                "title": meta["title"] if isinstance(meta.get("title"), str) and meta["title"] else None,
+                "chunks": count,
+                "updated_at": meta["ingested_at"] if isinstance(meta.get("ingested_at"), str) else None,
+            }
+        )
+    return sorted(documents, key=lambda d: d["source"].lower()), cut
+
+
+def inventory() -> dict:
+    """What the staff Knowledge Base page shows: status() plus {"documents": [...], "truncated": bool} (see _documents). Only reads.
+    Raises IndexProblem (a plain message) when there is no key, the index name is not allowed or the index does not exist."""
+    name, pc, info = _describe()
+    with pc.index(host=info.host) as index:
+        counts = index.describe_index_stats().namespaces or {}
+        documents, truncated = _documents(index, get_settings().pinecone_namespace)
+    return {**_facts(name, info, counts), "documents": documents, "truncated": truncated}
+
+
 # ---- read and write ---------------------------------------------------------
 
 
@@ -143,24 +254,47 @@ def _id_prefix(source: str) -> str:
     return safe if safe == source else f"{safe}-{hashlib.sha1(source.encode()).hexdigest()[:6]}"
 
 
+def _stored_ids(index, namespace: str, sources) -> list[str]:
+    """The ids already stored for these files. An id is "<file>::<number>", so "<file>::" finds the chunks of that file and of no other."""
+    return [v.id for source in sources for page in index.list(prefix=f"{_id_prefix(source)}::", namespace=namespace) for v in page.vectors]
+
+
 def add_chunks(chunks: list[Document]) -> int:
-    """Embed and store chunks. A file uploaded again replaces its old chunks, so nothing goes stale or doubles up."""
+    """Embed and store chunks. A file uploaded again replaces its old chunks, so nothing goes stale or doubles up.
+
+    The order protects the document that is already there: embed first (the step most likely to fail), write the new chunks over the old
+    ones, and only then delete the old chunks nothing replaced (the new version is shorter). A failure on the way leaves the old chunks
+    in place and searchable, and the upload is reported as failed. Keep this order."""
     if not chunks:
         return 0
     ensure_index()
     index, namespace = _index(), get_settings().pinecone_namespace
-    for source in {c.metadata["source"] for c in chunks}:
-        if _has_chunks(index, namespace):  # a namespace that doesn't exist yet has nothing to remove
-            index.delete(filter={"source": {"$eq": source}}, namespace=namespace)
+    vectors = embed([c.page_content for c in chunks])
+    before = _stored_ids(index, namespace, {c.metadata["source"] for c in chunks})
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")  # when these files were loaded: the staff page shows it
     numbers: dict[str, int] = {}
     records = []
-    for chunk, vector in zip(chunks, embed([c.page_content for c in chunks])):
+    for chunk, vector in zip(chunks, vectors):
         source = chunk.metadata["source"]
         numbers[source] = n = numbers.get(source, 0) + 1
         meta = {k: v for k, v in chunk.metadata.items() if isinstance(v, (str, int, float, bool))}  # no nulls or lists
-        records.append({"id": f"{_id_prefix(source)}::{n:04d}", "values": vector, "metadata": {**meta, "text": chunk.page_content}})
+        records.append({"id": f"{_id_prefix(source)}::{n:04d}", "values": vector, "metadata": {**meta, "ingested_at": stamp, "text": chunk.page_content}})
     index.upsert(vectors=records, namespace=namespace, batch_size=BATCH, show_progress=False)
+    written = {r["id"] for r in records}
+    leftover = [i for i in before if i not in written]
+    for start in range(0, len(leftover), DELETE_BATCH):
+        index.delete(ids=leftover[start : start + DELETE_BATCH], namespace=namespace)
     return len(records)
+
+
+def delete_document(source: str) -> int:
+    """Remove one file from the knowledge base: all its chunks, and no other file's (an id is "<file>::<number>"). Returns how many chunks
+    were removed, 0 when there is no such file. The original file is not touched, so loading it again brings it back. Never creates the index."""
+    index, namespace = _index(), get_settings().pinecone_namespace
+    ids = _stored_ids(index, namespace, [source])
+    for start in range(0, len(ids), DELETE_BATCH):
+        index.delete(ids=ids[start : start + DELETE_BATCH], namespace=namespace)
+    return len(ids)
 
 
 def reset() -> None:

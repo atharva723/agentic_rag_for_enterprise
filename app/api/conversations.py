@@ -12,7 +12,7 @@ from app.api.account import current_user
 from app.api.chat import run_agent
 from app.api.limits import allow_question, allow_requests, refund_question
 from app.api.streaming import stream
-from app.audit import write_audit
+from app.audit import Run
 from app.config import get_settings
 from app.supabase import conversations as chats
 from app.supabase.auth import User
@@ -120,15 +120,22 @@ def open_chat(user: User, chat_id: UUID) -> tuple[str, dict | None, list[str]]:
 def answer_in_chat(user: User, chat_key: str, chat: dict | None, warnings: list[str], question: str, on_step=None, web: bool = False) -> dict:
     """Run the agent on the question, then audit and save the exchange. on_step hears about each step of the agent as it happens.
     web = the person turned web search on for this question. Raises a 429 HTTPException when the AI service is busy.
+    Every run leaves an audit record: an answer, a busy AI service, or a crash (with the steps that ran). Writing it is best effort, so a
+    problem with the log never costs the person their answer.
     Returns what the page needs (see send_message)."""
     started = time.perf_counter()
+    run = Run(question, user_id=user.id, conversation_id=chat_key, web=web)
     try:
-        result = run_agent(question, chats.history_from(chat["messages"]) if chat else [], on_step, web)
-    except HTTPException:  # the AI service is busy (run_agent's only HTTP error): not the person's doing, so it does not count against them
+        result = run_agent(question, chats.history_from(chat["messages"]) if chat else [], run.watch(on_step) if on_step else None, web)
+    except HTTPException as exc:  # the AI service is busy (run_agent's only HTTP error): not the person's doing, so it does not count against them
         refund_question(user)
+        run.fail("busy", exc)
+        raise
+    except Exception as exc:  # a crash: the person gets a plain error, and the reason is kept in the audit record
+        run.fail("error", exc)
         raise
     latency_ms = round((time.perf_counter() - started) * 1000)
-    write_audit(question, result["source_used"], result["trace"], user_id=user.id, conversation_id=chat_key)
+    run.finish(result, latency_ms)
 
     title, saved = chat["title"] if chat else None, False
     try:

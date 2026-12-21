@@ -1,20 +1,24 @@
-"""Is the Supabase project set up right? Run it after you edit .env, and again after you run supabase/schema.sql.
+"""Is the Supabase project set up right? Run it after you edit .env, and again after you run supabase/schema.sql and supabase/audit_schema.sql.
 
     python -m app.supabase.check          a quick read-only check (a few calls, nothing is created)
     python -m app.supabase.check --full   also makes two throwaway users and proves, with their real login tokens, that sign-in
                                           works, that OUR server accepts the tokens and refuses forged ones, that saved chats work
-                                          through our routes, and that one user cannot see or change another user's chats
+                                          through our routes, and that one user cannot see or change another user's chats.
+                                          It also sends a marker record through our own audit-copy code and deletes it again
 
---full uses the secret key to make the two users, then deletes both and everything they made. It is not part of pytest: it needs your
-project and your keys. It spends no AI tokens (the agent is replaced by a stand-in). No key or token is ever printed.
+Both check the two audit tables (supabase/audit_schema.sql): that our server can use them with the secret key and that nobody else can read
+them. --full uses the secret key to make the two users and to look behind the privacy rules, then deletes both users and everything they
+made. It is not part of pytest: it needs your project and your keys. It spends no AI tokens (the agent is replaced by a stand-in). No key or
+token is ever printed.
 """
 import argparse
 import secrets
 import sys
+from contextlib import closing
 from datetime import datetime
 
 from app.config import get_settings
-from app.supabase import auth
+from app.supabase import audit_store, auth
 from app.supabase.client import SupabaseError, configured, key_kind, request
 
 failed: list[str] = []
@@ -71,6 +75,49 @@ def quick() -> None:
             continue
         nothing = reply.status_code in (401, 403) or (reply.status_code == 200 and reply.json() == [])
         step(nothing, f"{table}: someone who is not signed in gets nothing", f"HTTP {reply.status_code}: the table is open to anyone. Run supabase/schema.sql again")
+
+    print("Audit tables (supabase/audit_schema.sql)")
+    audit_tables()
+    print("Evaluation table (supabase/eval_schema.sql)")
+    eval_table()
+
+
+def eval_table() -> None:
+    """The table of evaluation runs. It is optional: without it the evaluation tool keeps its runs in data/evals/ and the Staff Portal reads them
+    there, so a missing table is a note and never a failure. A table that is there must be locked like the audit tables."""
+    settings = get_settings()
+    if not settings.audit_sync or key_kind(settings.supabase_secret_key) != "secret":
+        print("       skipped: copying to Supabase is off (AUDIT_SYNC, or no secret key), so evaluation runs stay in data/evals/")
+        return
+    reason = audit_store.probe(audit_store.EVAL_TABLE)
+    if reason:
+        print(f"       not set up: {reason}. It is optional: the runs stay in data/evals/ without it.")
+        return
+    step(True, "eval_runs exists and our server can use it")
+    reply = request("GET", f"/rest/v1/{audit_store.EVAL_TABLE}", params={"select": "id", "limit": 1})  # the publishable key alone
+    nothing = reply.status_code in (401, 403) or (reply.status_code == 200 and reply.json() == [])
+    step(nothing, "eval_runs: someone who is not signed in gets nothing", f"HTTP {reply.status_code}: the table is open to anyone. Run supabase/eval_schema.sql again")
+
+
+def audit_tables() -> None:
+    """The audit tables: our server can use them with the secret key, and nobody else can read them."""
+    from app import audit  # imported here so the quick check starts fast
+
+    settings = get_settings()
+    if not settings.audit_sync:
+        print("       skipped: AUDIT_SYNC is off, so audit records stay in data/audit.db")
+        return
+    hint = "put the secret key in .env (Project Settings > API Keys), or set AUDIT_SYNC=False to keep audit records in data/audit.db only"
+    if not step(key_kind(settings.supabase_secret_key) == "secret", "SUPABASE_SECRET_KEY is set (our server copies audit records into these tables with it)", hint):
+        return
+    for table in audit_store.TABLES:
+        reason = audit_store.probe(table)
+        if not step(not reason, f"{table} exists and our server can use it", reason):
+            continue
+        reply = request("GET", f"/rest/v1/{table}", params={"select": "id", "limit": 1})  # the publishable key alone
+        nothing = reply.status_code in (401, 403) or (reply.status_code == 200 and reply.json() == [])
+        step(nothing, f"{table}: someone who is not signed in gets nothing", f"HTTP {reply.status_code}: the table is open to anyone. Run supabase/audit_schema.sql again")
+    print(f"       records waiting in data/audit.db to be copied: {audit.sync_status()['waiting']}")
 
 
 def login_tokens(ids: list[str], tokens: list[str], emails: list[str]) -> None:
@@ -154,7 +201,7 @@ def saved_chats(ids: list[str], tokens: list[str]) -> None:
     web, as_a, as_b = TestClient(mini), {"Authorization": f"Bearer {ta}"}, {"Authorization": f"Bearer {tb}"}
     first_question = "How do I connect to the company VPN from home?"
     # Three questions a minute, whatever .env says, so the fourth one below runs into the limit.
-    with tempfile.TemporaryDirectory() as folder, mock.patch("app.api.chat.ask", stand_in), mock.patch.multiple(settings, audit_db=Path(folder) / "audit.db", rate_limit_per_minute=3, rate_limit_per_day=0):
+    with tempfile.TemporaryDirectory() as folder, mock.patch("app.api.chat.ask", stand_in), mock.patch.multiple(settings, audit_db=Path(folder) / "audit.db", audit_sync=False, rate_limit_per_minute=3, rate_limit_per_day=0):
         limits.questions.reset()
         limits.calls.reset()
         made = web.post("/api/conversations", headers=as_a)
@@ -201,6 +248,43 @@ def saved_chats(ids: list[str], tokens: list[str]) -> None:
         step(web.delete(base, headers=as_a).status_code == 204 and web.get("/api/conversations", headers=as_a).json() == [], "A deletes the chat: DELETE answers 204")
         left = request("GET", "/rest/v1/messages", key=settings.supabase_secret_key, params={"conversation_id": f"eq.{cid}"})
         step(left.status_code == 200 and left.json() == [], "its messages are gone too (looked at with the secret key)")
+
+
+def audit_trail(admin, rest, rows, blocked, token: str) -> None:
+    """The audit tables for real, through our own copy code. A record made locally is copied to Supabase, can be read with the secret key
+    only (not by a signed-in user, not by nobody), is not doubled when sent twice, and is deleted again. The records carry a marker
+    and nothing else."""
+    print("Audit tables (through our own code)")
+    import tempfile  # imported here so the quick check starts fast
+    from pathlib import Path
+    from unittest import mock
+
+    from app import audit
+
+    settings, marker = get_settings(), f"check-{secrets.token_hex(4)}"
+    question, upload = f"{marker} a question from the check", f"{marker}.md"
+    mine, mine_upload = {"question": f"eq.{question}"}, {"file_name": f"eq.{upload}"}
+    with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(settings, audit_db=Path(folder) / "audit.db", audit_sync=True), mock.patch.object(audit, "BACKGROUND", False):
+        try:
+            audit.write_audit(question, "private_kb", ["Router → KB"], status="ok", latency_ms=12, tokens={"test-model": 3}, detail={"steps": []}, web=True)
+            audit.write_ingest(upload, "ok", size=10, chunks=2, duration_ms=5)
+            copied = audit.ship_pending()
+            step(copied == 2, "our copy code sends a question record and an upload record to Supabase", f"copied {copied}. {audit.sync_status()['problem'] or ''}".strip())
+            sent = rows(admin("GET", "/rest/v1/query_audit", params=mine))
+            whole = len(sent) == 1 and sent[0]["status"] == "ok" and sent[0]["latency_ms"] == 12 and sent[0]["tokens"] == {"test-model": 3}
+            step(whole and sent[0]["trace"] == ["Router → KB"] and sent[0]["web_requested"] is True, "the question record arrives whole (looked at with the secret key)", str(sent)[:160])
+            step(len(rows(admin("GET", "/rest/v1/ingest_log", params=mine_upload))) == 1, "the upload record arrives too")
+            step(blocked(rest("GET", "query_audit", token, params=mine)), "a signed-in user cannot read the audit trail, not even their own questions")
+            step(blocked(rest("GET", "query_audit", params=mine)), "someone who is not signed in cannot read it either")
+            with closing(audit.connect()) as con, con:  # a reply that got lost: the same records are sent again
+                con.execute("UPDATE query_audit SET shipped_at = NULL")
+                con.execute("UPDATE ingest_log SET shipped_at = NULL")
+            audit.ship_pending()
+            step(len(rows(admin("GET", "/rest/v1/query_audit", params=mine))) == 1, "sending the same record twice does not double it")
+        finally:
+            admin("DELETE", "/rest/v1/query_audit", params=mine)
+            admin("DELETE", "/rest/v1/ingest_log", params=mine_upload)
+        step(rows(admin("GET", "/rest/v1/query_audit", params=mine)) == [] and rows(admin("GET", "/rest/v1/ingest_log", params=mine_upload)) == [], "the check's own records are deleted again")
 
 
 def full() -> None:
@@ -277,6 +361,7 @@ def full() -> None:
         step(len(rows(rest("DELETE", "conversations", ta, params={"id": f"eq.{cid}"}, headers=back))) == 1, "A deletes A's own chat")
         step(rows(admin("GET", "/rest/v1/messages", params={"conversation_id": f"eq.{cid}"})) == [], "deleting a chat deletes its messages too (looked at with the secret key)")
         saved_chats(ids, tokens)
+        audit_trail(admin, rest, rows, blocked, ta)
     except Exception as exc:  # an odd reply or a dropped connection: say so, and still clean up below
         step(False, "the test stopped early", f"{type(exc).__name__}: {exc}")
     finally:
