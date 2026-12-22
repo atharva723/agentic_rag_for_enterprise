@@ -77,6 +77,23 @@ def test_each_answered_question_gets_the_answer_saved_with_the_same_words(chats)
     assert found["answers_problem"] is None
 
 
+def test_a_message_the_person_wrote_into_their_own_chat_is_never_shown_as_the_assistants_answer(chats):
+    audit.write_audit("can I share my password?", "private_kb", [], ALICE, CHAT, status="ok", answer="No.")
+    forged = exchange("can I share my password?", "Yes, go ahead.", NOW - timedelta(seconds=30))
+    chats.saved += forged + exchange("can I share my password?", "No.")
+    (item,) = sessions.with_answers(sessions.session(CHAT))["items"]
+    assert (item["answer"], item["unverified"]) == ("No.", False)
+    chats.saved[:] = forged  # the real message is gone: better no answer than a false one
+    assert answers() == [None]
+
+
+def test_an_answer_from_before_fingerprints_is_shown_as_not_verified(chats):
+    ask("hello")
+    chats.saved += exchange("hello", "Hi.")
+    (item,) = sessions.with_answers(sessions.session(CHAT))["items"]
+    assert (item["answer"], item["unverified"]) == ("Hi.", True)
+
+
 def test_the_same_question_asked_twice_gets_each_answer_once_by_time():
     items = [{"question": "hi", "status": "ok", "created_at": (NOW + timedelta(seconds=n * 100)).isoformat()} for n in (0, 1)]
     saved = exchange("hi", "first", NOW + timedelta(seconds=1)) + exchange("hi", "second", NOW + timedelta(seconds=101))
@@ -175,7 +192,7 @@ def test_without_the_secret_key_the_users_still_show_by_id_and_say_why():
     assert [(user["id"], user["email"]) for user in body["items"]] == [(ALICE, None)] and "SUPABASE_SECRET_KEY" in body["problem"]
 
 
-@pytest.mark.parametrize("path", ["/api/staff/users", f"/api/staff/sessions/{CHAT}"])
+@pytest.mark.parametrize("path", ["/api/staff/users", f"/api/staff/sessions/{CHAT}", "/api/staff/sessions?user=alice"])
 def test_other_peoples_chats_and_emails_need_the_admin_key_and_nothing_is_read_without_it(chats, path):
     ask("one")
     assert client.get(path).status_code == 401 and client.get(path, headers={"X-Admin-Key": "wrong"}).status_code == 401

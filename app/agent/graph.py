@@ -105,6 +105,7 @@ def ask(question: str, history: list[dict] | None = None, on_step: Callable[[dic
         "query": question,
         "also": "",
         "public": False,
+        "also_public": False,
         "web_allowed": web,
         "retries": 0,
         "docs": [],

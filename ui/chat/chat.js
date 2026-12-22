@@ -80,7 +80,7 @@ function renderHistory() {
 }
 
 async function loadThreads() {
-  const reply = await call("/api/conversations?limit=50");
+  const reply = await call("/api/conversations?limit=100"); // shortcut: the newest 100 chats (the server's most); add "load more" if people reach it
   listError = reply.ok ? "" : problem(reply);
   if (reply.ok) threads = reply.body.map(toThread);
   lastId = threads[0]?.id ?? null;
@@ -373,12 +373,29 @@ async function ask(question) {
   renderHistory();
 }
 
-function retryLast() {
+async function retryLast() {
   const thread = current();
   if (!thread || busy) return;
-  const failed = thread.messages.pop();
-  const asked = thread.messages.pop();
-  ask(failed?.question ?? asked?.text ?? "");
+  const failed = thread.messages.at(-1);
+  // The server finishes and saves an answer even when the connection drops, so look for it before asking again.
+  // shortcut: an answer still being made is not seen, so a very quick retry can ask twice; a request id the server remembers would close that.
+  setSending(true);
+  const reply = await call(`/api/conversations/${thread.id}/messages`);
+  setSending(false);
+  if (reply.status === 404) return gone(thread);
+  if (currentId !== thread.id) return; // another chat is open now: leave this one as it was
+  if (!reply.ok) {
+    failed.text = problem(reply);
+    return renderThread();
+  }
+  const saved = reply.body.map(toMessage);
+  const answered = (messages) => messages.filter((m, i) => m.role === "user" && m.text === failed.question && messages[i + 1] && !messages[i + 1].error).length;
+  if (answered(saved) > answered(thread.messages)) {
+    thread.messages = saved;
+    return renderThread();
+  }
+  thread.messages.splice(-2);
+  ask(failed.question);
 }
 
 // ---- wiring ----

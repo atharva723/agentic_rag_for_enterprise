@@ -192,6 +192,7 @@ function turn(item, number) {
   meta.append(el("b", `Question ${number}`), el("span", friendlyDate(item.created_at)), portal.pill(item.outcome));
   meta.append(...asList(item.flags).map((flag) => el("span", FLAG_NAMES[flag] ?? flag, { className: "flag" })));
   if (item.reviewed) meta.append(el("span", "Reviewed", { className: "flag done" }));
+  if (item.unverified) meta.append(el("span", "Answer not verified", { className: "flag", title: "Asked before answers were fingerprinted, so the saved message cannot be checked" }));
   const box = el("li", "", { className: `turn${item.id === selected ? " selected" : ""}` });
   const answer = item.answer
     ? el("p", item.answer, { className: "bubble answer" })

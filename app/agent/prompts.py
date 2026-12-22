@@ -17,6 +17,8 @@ Example with one question: "How do I reset my password?" gives query "reset pass
 
 public: true if public web pages could answer it: a software vendor's documentation, outages, service status, news, announcements, versions, or how-to for a public product (Windows, Microsoft 365, Teams, Chrome), even if the company uses that product. false if it needs the company's own information: its policies, systems, accounts, passwords, people, tickets, stores or equipment.
 
+also_public: the same test as public, for the also query alone. false when also is empty.
+
 Message: {question}"""
 
 FOLLOW_UP = """{question}
@@ -26,7 +28,7 @@ This message continues a conversation. The earlier messages are background only,
 Earlier messages, oldest first:
 {history}
 
-standalone: the message above as one complete question that makes sense without the earlier messages. Replace words like "it", "that", "this", "the same" and "the new one" with what they refer to. They usually refer to what the last answer was about. Keep the details it needs from the conversation (the product, device, error code or policy). Never include names, emails, phone numbers, passwords or other secrets. Only when the message is about a new topic, repeat it unchanged. Decide route, query, also and public for this standalone question."""
+standalone: the message above as one complete question that makes sense without the earlier messages. Replace words like "it", "that", "this", "the same" and "the new one" with what they refer to. They usually refer to what the last answer was about. Keep the details it needs from the conversation (the product, device, error code or policy). Never include names, emails, phone numbers, passwords or other secrets. Only when the message is about a new topic, repeat it unchanged. Decide route, query, also, public and also_public for this standalone question."""
 
 GRADER = """Decide whether the evidence is enough to answer the question.
 

@@ -7,13 +7,15 @@ again, so nothing is lost and no question is ever slowed down.
 
 A question's record holds: the question as typed, who asked and in which chat, the decision path, the result, how long it took, the tokens
 each model used, the router's decision, the time of each step, the evidence the grader saw (where from, how close, the first words) and the
-sources cited. It does not hold the answer: that stays in the person's own chat. A row written before the control plane has the question,
+sources cited. It does not hold the answer, which stays in the person's own chat: only a fingerprint of it (local file only), so that staff can
+tell the saved answer from a message the person wrote there themselves. A row written before the control plane has the question,
 the path and the source (and who asked, once accounts existed). A file made by an older version is upgraded in place, so it keeps its rows.
 
 Rows older than AUDIT_RETENTION_DAYS (90 by default) are deleted, here and in Supabase: when the server starts, and each time a question is
 saved. The log holds every question as typed, so it should not be kept for ever. Deleting a chat does not delete its audit rows.
 Wherever a person is waiting, writing is best effort: a problem with the log is a warning, and never costs them their answer.
 """
+import hashlib
 import json
 import logging
 import sqlite3
@@ -25,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import get_settings
 from app.supabase import audit_store
+from app.supabase.conversations import MAX_CONTENT
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +68,9 @@ ADDED_LATER = {  # not in the first versions of the file: added in place when a 
     "error": "TEXT",
     "web_requested": "INTEGER",  # the person had the Web search button on
     "shipped_at": "TEXT",  # when Supabase took the record. Empty = still waiting
-    "ship_error": "TEXT",  # Supabase refused this one record, so it stays here and is not sent again
+    "ship_error": "TEXT",  # Supabase refused this one record, so it stays here until the server starts again
+    "answer_hash": "TEXT",  # a fingerprint of the answer (never the answer itself), so staff only see what the assistant really said
 }
-READ_COLUMNS = "id, created_at, question, source_used, trace_json, user_id, conversation_id"  # what recent() returns. The newer columns are not part of it
 DECISION_KEYS = ("route", "query", "also", "public", "standalone", "grade", "retries")  # the router's and grader's choices, read from the final state
 
 MAX_PREVIEW = 200  # characters kept from each evidence chunk
@@ -147,6 +150,11 @@ def _dump_detail(detail: dict) -> str:
     return text
 
 
+def fingerprint(answer: str) -> str:
+    """Of the answer as the chat saves it (cut at MAX_CONTENT)."""
+    return hashlib.sha256(answer[:MAX_CONTENT].encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def write_audit(
     question: str,
     source_used: str,
@@ -160,15 +168,17 @@ def write_audit(
     detail: dict | None = None,
     error: str | None = None,
     web: bool = False,
+    answer: str | None = None,
 ) -> None:
     """Save one record. Raises if the file cannot be written: a caller that has a person waiting uses Run, which never does."""
     with closing(connect()) as con, con:
         con.execute(
             "INSERT INTO query_audit (created_at, question, source_used, trace_json, user_id, conversation_id, uid, status, latency_ms,"
-            " tokens_json, detail_json, error, web_requested) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " tokens_json, detail_json, error, web_requested, answer_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 _now(), question, source_used, _dump(trace), user_id, conversation_id, str(uuid.uuid4()), status, latency_ms,
                 _dump(tokens) if tokens else None, _dump_detail(detail) if detail else None, _short(error), int(bool(web)),
+                fingerprint(answer) if answer else None,
             ),
         )  # fmt: skip
         _delete_expired(con)  # the table stays small, so this takes a moment even on every question
@@ -187,21 +197,6 @@ def set_reviewed(run_id: int, reviewed: bool) -> bool:
         else:
             con.execute("DELETE FROM reviews WHERE run_id = ?", (run_id,))
     return True
-
-
-def recent(limit: int = 50) -> list[dict]:
-    """The latest ANSWERED questions, newest first: what /api/audit shows. A busy or failed run is not in this list
-    (the control plane shows those), and the newer columns are left out, so what this returns has not changed."""
-    with closing(connect()) as con:
-        rows = con.execute(
-            f"SELECT {READ_COLUMNS} FROM query_audit WHERE status IS NULL OR status = 'ok' ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
-    out = []
-    for r in rows:
-        row = dict(r)
-        row["trace"] = json.loads(row.pop("trace_json"))
-        out.append(row)
-    return out
 
 
 # ---- one question, start to finish --------------------------------------------------------------------------------------------
@@ -284,7 +279,7 @@ class Run:
 
     def finish(self, result: dict, latency_ms: int) -> None:
         """The answer is ready."""
-        self._write("ok", result["source_used"], result["trace"], latency_ms, result.get("tokens"), self._detail(result), None)
+        self._write("ok", result["source_used"], result["trace"], latency_ms, result.get("tokens"), self._detail(result), None, result.get("answer"))
 
     def fail(self, status: str, exc: BaseException) -> None:
         """The run ended with no answer. status is "busy" (the AI service said no) or "error"."""
@@ -294,11 +289,11 @@ class Run:
         path = [line for step in steps for line in step["lines"]]  # the path up to where it stopped
         self._write(status, "none", path, self._ms(now - self.began), None, {"steps": steps} if steps else None, _describe(exc))
 
-    def _write(self, status, source_used, trace, latency_ms, tokens, detail, error) -> None:
+    def _write(self, status, source_used, trace, latency_ms, tokens, detail, error, answer=None) -> None:
         try:
             write_audit(
                 self.question, source_used, trace, self.user_id, self.conversation_id,
-                status=status, latency_ms=latency_ms, tokens=tokens, detail=detail, error=error, web=self.web,
+                status=status, latency_ms=latency_ms, tokens=tokens, detail=detail, error=error, web=self.web, answer=answer,
             )  # fmt: skip
         except Exception as exc:
             log.warning("Audit: a %s record could not be saved: %s", status, exc)
@@ -411,7 +406,7 @@ def _one_by_one(con: sqlite3.Connection, table: str, ready: list[tuple[sqlite3.R
         except audit_store.AuditStoreError as exc:
             if not exc.bad_rows:
                 raise
-            log.warning("Audit: Supabase refused one %s record (%s). It stays in the local file and is not sent again.", table, exc)
+            log.warning("Audit: Supabase refused one %s record (%s). It stays in the local file and is tried again when the server next starts.", table, exc)
             _mark(con, table, [row["id"]], "ship_error", str(exc)[:MAX_ERROR])
         else:
             _mark(con, table, [row["id"]], "shipped_at", _now())
@@ -537,9 +532,22 @@ def stop_sync(timeout: float = 5.0) -> None:
         log.warning("Audit: the server stopped while records were still being copied. They stay in the local file and are copied next time")
 
 
+def _retry_refused() -> None:
+    """Give the records Supabase refused another try: the table may have been fixed since (the SQL run again)."""
+    if not get_settings().audit_db.exists():
+        return
+    try:
+        with closing(connect()) as con, con:
+            for table in audit_store.TABLES:
+                con.execute(f"UPDATE {table} SET ship_error = NULL WHERE ship_error IS NOT NULL")
+    except sqlite3.Error as exc:
+        log.warning("Audit: refused records could not be queued again: %s", exc)
+
+
 def start_sync() -> None:
     """At start-up: say whether records are copied, and copy whatever an earlier run left waiting. The copying itself is in the background."""
     if audit_store.enabled():
+        _retry_refused()
         log.info("Audit records are copied to Supabase in the background")
     else:
         log.info("Audit records stay in %s (the copy to Supabase is off: it needs AUDIT_SYNC, accounts and SUPABASE_SECRET_KEY)", get_settings().audit_db)

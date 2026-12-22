@@ -1,7 +1,7 @@
 """The staff portal's data: what the Overview, Sessions, Knowledge Base, Evaluation and System Health pages show. Every route needs the
 X-Admin-Key header. They only read, except the ones that start an evaluation, copy evaluation runs to Supabase and mark a question as reviewed."""
 from datetime import date, datetime, timedelta, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel
@@ -15,13 +15,31 @@ router = APIRouter(prefix="/staff", dependencies=[Depends(require_admin)])
 # tz = the viewer's time zone in minutes east of UTC (the browser's -getTimezoneOffset()), so a "day" in a report is the viewer's own day.
 # The widest zones are UTC-12:00 and UTC+14:00.
 # start and end are days the viewer picked (both included). Either one replaces `days`.
-Day = date | None
 OutcomeName = Literal["company_docs", "web", "chat", "unconfirmed", "busy", "error", "failed", "problem", "attention"]
 FIRST_DAY, LAST_DAY = date(2000, 1, 1), date(2100, 1, 1)
+Day = Annotated[date | None, Query(ge=FIRST_DAY, le=LAST_DAY)]
 
 
-def _day():
-    return Query(None, ge=FIRST_DAY, le=LAST_DAY)
+def list_filters(
+    days: int = Query(30, ge=1, le=3650),
+    tz: int = Query(0, ge=-720, le=840),
+    user: str = Query("", max_length=100, description="the start of a user id, or part of an email"),
+    q: str = Query("", max_length=200, description="part of a question"),
+    limit: int = Query(25, ge=1, le=100),
+    before: int | None = Query(None, ge=1, description="where the page before this one ended (its `next`)"),
+    start: Day = None,
+    end: Day = None,
+    min_tokens: int = Query(0, ge=0, le=10_000_000, description="on the sessions list, for the whole chat"),
+) -> dict:
+    """The filters the three lists share, under the names the reports take."""
+    user = user.strip()
+    return {
+        "days": days, "tz_minutes": tz, "user": user, "user_ids": people.ids_for(user), "text": q.strip(), "limit": limit, "before": before,
+        "start": start, "end": end, "min_tokens": min_tokens,
+    }  # fmt: skip
+
+
+Filters = Annotated[dict, Depends(list_filters)]
 
 
 @router.get("/overview")
@@ -35,22 +53,13 @@ def overview(days: int = Query(30, ge=1, le=365), tz: int = Query(0, ge=-720, le
 
 @router.get("/executions")
 def executions(
-    days: int = Query(30, ge=1, le=3650),
-    tz: int = Query(0, ge=-720, le=840),
+    filters: Filters,
     status: Literal["ok", "busy", "error"] | None = None,
     source: Literal["private_kb", "web_search", "fallback", "direct", "none"] | None = None,
-    user: str = Query("", max_length=100, description="the start of a user id, or part of an email"),
-    q: str = Query("", max_length=200, description="part of the question"),
-    limit: int = Query(25, ge=1, le=100),
-    before: int | None = Query(None, ge=1, description="the id of the last execution already shown"),
     outcome: OutcomeName | None = None,
-    start: Day = _day(),
-    end: Day = _day(),
-    min_tokens: int = Query(0, ge=0, le=10_000_000),
 ):
     """One page of executions, newest first, that match every filter given: `{"items", "total", "next"}`."""
-    user = user.strip()
-    found = runs.executions(days, tz, status, source, user, q.strip(), limit, before, user_ids=people.ids_for(user), outcome=outcome, start=start, end=end, min_tokens=min_tokens)
+    found = runs.executions(status=status, source=source, outcome=outcome, **filters)
     return {**found, "items": people.named(found["items"])}
 
 
@@ -82,23 +91,11 @@ def users():
 
 
 @router.get("/sessions")
-def chat_sessions(
-    days: int = Query(30, ge=1, le=3650),
-    tz: int = Query(0, ge=-720, le=840),
-    user: str = Query("", max_length=100, description="the start of a user id, or part of an email"),
-    limit: int = Query(25, ge=1, le=100),
-    before: int | None = Query(None, ge=1, description="the `next` of the page before this one"),
-    q: str = Query("", max_length=200, description="part of a question"),
-    outcome: OutcomeName | None = None,
-    start: Day = _day(),
-    end: Day = _day(),
-    min_tokens: int = Query(0, ge=0, le=10_000_000, description="for the whole chat"),
-):
+def chat_sessions(filters: Filters, outcome: OutcomeName | None = None):
     """One page of chats, the one with the newest question first: `{"items", "totals", "next"}`. A chat is listed when one of its questions
     matches, and its numbers cover the whole chat. `totals` counts every match: the chats, the people, their questions, the failed ones and the
     ones that need attention."""
-    user = user.strip()
-    found = sessions.sessions(days, tz, user, limit, before, user_ids=people.ids_for(user), text=q.strip(), outcome=outcome, start=start, end=end, min_tokens=min_tokens)
+    found = sessions.sessions(outcome=outcome, **filters)
     return {**found, "items": people.named(found["items"])}
 
 
@@ -114,21 +111,12 @@ def chat_session(conversation_id: str = Path(min_length=1, max_length=64)):
 
 @router.get("/failures")
 def failed_questions(
-    days: int = Query(30, ge=1, le=3650),
-    tz: int = Query(0, ge=-720, le=840),
+    filters: Filters,
     kind: Literal["responses", "retrievals", "busy", "error", "attention"] | None = Query(None, description="which failures to keep"),
-    user: str = Query("", max_length=100, description="the start of a user id, or part of an email"),
-    limit: int = Query(25, ge=1, le=100),
-    before: int | None = Query(None, ge=1, description="the `next` of the page before this one"),
-    q: str = Query("", max_length=200, description="part of the question"),
-    start: Day = _day(),
-    end: Day = _day(),
-    min_tokens: int = Query(0, ge=0, le=10_000_000),
 ):
     """One page of failures, newest first: `{"items", "total", "next", "counts", "reasons", "truncated"}`. A failed response got no answer (the AI
     service was busy, or something broke). A failed retrieval was answered, but no good evidence was found, so the answer says it is not confirmed."""
-    user = user.strip()
-    found = failures.failures(days, tz, kind, user, limit, before, user_ids=people.ids_for(user), text=q.strip(), start=start, end=end, min_tokens=min_tokens)
+    found = failures.failures(kind=kind, **filters)
     return {**found, "items": people.named(found["items"])}
 
 

@@ -81,6 +81,18 @@ def test_word_headings_become_sections(tmp_path):
     assert chunk.page_content == "Password Policy > Resetting\n\nUse the password portal."
 
 
+def test_word_tables_stay_under_their_own_heading(tmp_path):
+    file = tmp_path / "priorities.docx"
+    doc = DocxDocument()
+    doc.add_heading("Ticket priorities", level=2)
+    doc.add_table(rows=1, cols=2).rows[0].cells[0].text = "P1"
+    doc.add_heading("Printers", level=2)
+    doc.add_paragraph("Use the floor printer.")
+    doc.save(file)
+    first, second = ingest.chunk(ingest.load_file(file))
+    assert "P1" in first.page_content and "P1" not in second.page_content
+
+
 def test_pdf_pages_keep_their_page_number(tmp_path):
     file = tmp_path / "guide.pdf"
     make_pdf(file, "Printing needs a badge")

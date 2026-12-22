@@ -54,18 +54,36 @@ def test_the_front_page_is_served_at_the_root():
     assert "<title>" in client.get("/").text
 
 
+STAFF_ROUTE = "/api/staff/evals/status"  # any staff route does: they all ask for the same key
+
+
 def test_admin_routes_need_the_right_key():
-    assert client.get("/api/audit").status_code == 401
-    assert client.get("/api/audit", headers={"X-Admin-Key": "wrong"}).status_code == 401
-    assert client.get("/api/audit", headers=ADMIN).json() == []
+    assert client.get(STAFF_ROUTE).status_code == 401
+    assert client.get(STAFF_ROUTE, headers={"X-Admin-Key": "wrong"}).status_code == 401
+    assert client.get(STAFF_ROUTE, headers=ADMIN).status_code == 200
 
 
 def test_admin_routes_are_off_when_no_key_is_set_and_say_so(monkeypatch):
     monkeypatch.setattr(get_settings(), "admin_api_key", "")
     for headers in ({}, {"X-Admin-Key": ""}, {"X-Admin-Key": "anything"}):  # an empty key must never match an empty header
-        res = client.get("/api/audit", headers=headers)
+        res = client.get(STAFF_ROUTE, headers=headers)
         assert res.status_code == 403 and "ADMIN_API_KEY" in res.json()["detail"]
     assert client.post("/api/ingest", files={"file": ("a.md", b"# A")}).status_code == 403
+
+
+def test_a_request_too_big_to_be_an_upload_is_refused_before_anyone_is_asked_who_they_are():
+    too_big = b"x" * (app_main.MAX_BODY_BYTES + 1)
+    assert client.post("/api/ingest", files={"file": ("big.pdf", too_big)}).status_code == 413  # no key: still 413, not 401
+    assert client.post("/api/conversations", content=too_big, headers={"Content-Type": "application/json"}).status_code == 413
+    assert client.post("/api/ingest", content=iter([too_big[: 1 << 20]] * 12), headers={"Content-Type": "multipart/form-data; boundary=x"}).status_code == 413  # no length given
+
+
+def test_the_developer_notes_are_not_served_however_their_address_is_spelled():
+    assert list(UI.rglob("*.md"))  # there is something to hide
+    for note in UI.rglob("*.md"):
+        assert client.get(f"/{note.relative_to(UI).as_posix()}").status_code == 404, note
+    for spelling in ("README.MD", "README.md.", "README.md%20", "README.md::$DATA"):  # Windows opens the same file for these
+        assert client.get(f"/staff/{spelling}").status_code == 404, spelling
 
 
 def test_the_page_files_are_served_and_always_rechecked_by_the_browser():
@@ -383,6 +401,19 @@ def test_an_unreadable_upload_is_a_clear_422_and_leaves_no_file(monkeypatch, tmp
     assert res.status_code == 422
     assert "No readable text" in res.json()["detail"]
     assert not (tmp_path / "uploads" / "blank.md").exists()
+
+
+def test_a_failed_re_upload_keeps_the_copy_that_was_there(monkeypatch, tmp_path):
+    def read(path):
+        if path.read_bytes() == b"broken":
+            raise ValueError("Could not read vpn.md")
+        return 3
+
+    monkeypatch.setattr("app.api.admin.ingest_file", read)
+    assert client.post("/api/ingest", headers=ADMIN, files={"file": ("vpn.md", b"good")}).status_code == 200
+    assert client.post("/api/ingest", headers=ADMIN, files={"file": ("vpn.md", b"broken")}).status_code == 422
+    assert [path.name for path in (tmp_path / "uploads").iterdir()] == ["vpn.md"]  # no half-made copy is left behind
+    assert (tmp_path / "uploads" / "vpn.md").read_bytes() == b"good"
 
 
 def audit_uploads():

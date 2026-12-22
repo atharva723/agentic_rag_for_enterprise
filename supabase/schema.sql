@@ -7,7 +7,7 @@
 -- Who is who in the database:
 --   anon           = nobody signed in (the publishable key alone)      -> no access at all
 --   authenticated  = a signed-in user (publishable key + their token)  -> sees and changes only their own rows
---   service_role   = the secret key, which skips every rule below      -> the running app never uses it
+--   service_role   = the secret key, which skips every rule below      -> the app only READS messages with it, for the Staff Portal
 
 -- One row per chat ---------------------------------------------------------------------------------------------
 create table if not exists public.conversations (

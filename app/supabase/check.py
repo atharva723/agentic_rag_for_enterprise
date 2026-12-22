@@ -181,8 +181,8 @@ def saved_chats(ids: list[str], tokens: list[str]) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from app import audit
     from app.api import conversations, limits
+    from app.control import runs
 
     (a, _), (ta, tb) = ids, tokens
     settings, asked = get_settings(), []
@@ -236,7 +236,7 @@ def saved_chats(ids: list[str], tokens: list[str]) -> None:
         step(len(web.get(f"{base}/messages", headers=as_a).json()) == 6 and web.get("/api/conversations", headers=as_a).json()[0]["title"] == "My VPN chat", "A's chat is exactly as it was after B's attempts")
         step(web.get("/api/conversations").status_code == 401, "without a login token the chat list answers 401")
 
-        rows = audit.recent()
+        rows = runs.executions(1)["items"]
         step(len(rows) == 3 and all(r["user_id"] == a and r["conversation_id"] == cid for r in rows), "the audit log has A's 3 questions with A's id and the chat id, and nothing for B (a temporary file)")
 
         over = web.post(f"{base}/messages", headers=as_a, json={"question": "One question more than the limit"})

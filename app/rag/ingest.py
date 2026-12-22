@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from docx import Document as DocxDocument
+from docx.table import Table
 from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 from pypdf import PdfReader
@@ -19,8 +20,11 @@ def _docx_as_markdown(path: Path) -> str:
     """Word headings become # lines, so a docx is cut by section like a markdown file."""
     doc = DocxDocument(str(path))
     lines = []
-    for p in doc.paragraphs:
-        text, style = p.text.strip(), (p.style.name if p.style is not None else "")
+    for block in doc.iter_inner_content():  # paragraphs and tables in the order they are written, so a table stays under its heading
+        if isinstance(block, Table):
+            lines += [" | ".join(cell.text.strip() for cell in row.cells) for row in block.rows]
+            continue
+        text, style = block.text.strip(), (block.style.name if block.style is not None else "")
         if not text:
             continue
         level = re.fullmatch(r"Heading (\d)", style)
@@ -29,8 +33,6 @@ def _docx_as_markdown(path: Path) -> str:
         elif style == "Title":
             text = "# " + text
         lines.append(text)
-    for table in doc.tables:
-        lines += [" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows]
     return "\n\n".join(lines)
 
 

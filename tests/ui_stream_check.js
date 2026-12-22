@@ -87,4 +87,17 @@ const dropsAfter = (first) => { let n = 0; return new ReadableStream({ pull: (c)
   clearTimeout(timer);
   release();
   same((await finished).ok, true);
+
+  // "Try again" (retryLast in ui/chat/chat.js) asks again only when the server has not saved an answer meanwhile.
+  const chat = fs.readFileSync(path.join(__dirname, "..", "ui", "chat", "chat.js"), "utf8");
+  const retryLast = chat.match(/^async function retryLast\(\) \{[\s\S]*?^\}/m)[0];
+  const failed = () => [{ role: "user", text: "q" }, { role: "ai", error: true, question: "q" }];
+  for (const [saved, askedAgain] of [[[], 1], [[{ role: "user", text: "q" }, { role: "ai", text: "a" }], 0]]) {
+    const thread = { id: "c1", messages: failed() };
+    let asked = 0;
+    const page = { current: () => thread, busy: false, currentId: "c1", setSending() {}, gone() {}, renderThread() {}, problem: () => "", toMessage: (m) => m, ask: () => asked++, call: async () => ({ ok: true, status: 200, body: saved }) };
+    await vm.runInNewContext(`${retryLast}; retryLast()`, page);
+    assert.strictEqual(asked, askedAgain, `${saved.length} saved messages`);
+    assert.strictEqual(thread.messages.length, saved.length, "the failed pair is replaced");
+  }
 })().catch((error) => { console.error(error.message); process.exit(1); });

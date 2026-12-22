@@ -4,7 +4,7 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -57,10 +57,40 @@ MOVED = {  # where each page was before: a bookmark, or an old confirmation emai
 }
 
 
+MAX_BODY_BYTES = admin.MAX_UPLOAD_BYTES + 1024 * 1024  # an upload at its limit, plus the form around it
+
+
+class BodyLimit:
+    """Stops reading a request after MAX_BODY_BYTES. The admin key and the sign-in are only checked once the body has arrived, so without this
+    anyone could make the server take in any amount."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        size = 0
+
+        async def limited():
+            nonlocal size
+            message = await receive()
+            size += len(message.get("body", b""))
+            if size > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="That is too large to send.")
+            return message
+
+        await self.app(scope, limited, send)
+
+
 class PageFiles(StaticFiles):
     """Serves the pages. The front page is ui/landing/, at "/". An old page address (MOVED) goes to the new one, with its query string (the fragment
     is kept by the browser). "no-cache" makes the browser check for a newer file each time (cheap when nothing changed), so an update shows up at
     once instead of a new page running an old script. Every file also carries the security headers (app/headers.py)."""
+
+    def lookup_path(self, path):
+        full_path, found = super().lookup_path(path)  # the file's real name, however the address spelled it
+        if full_path.lower().endswith(".md"):  # the README files are notes for developers, not pages
+            return "", None
+        return full_path, found
 
     async def get_response(self, path, scope):
         old = path.replace("\\", "/")  # the path arrives in the operating system's own form, without a closing slash
@@ -75,6 +105,7 @@ class PageFiles(StaticFiles):
 
 
 app = FastAPI(title="IT Support Agentic RAG Copilot", lifespan=lifespan)
+app.add_middleware(BodyLimit)
 app.include_router(chat.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(control.router, prefix="/api")

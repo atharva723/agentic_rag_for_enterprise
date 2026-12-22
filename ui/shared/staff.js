@@ -12,11 +12,11 @@ const staff = (() => {
   let settle = null; // resolves `waiting`
   let whenOpen = null; // what a staff page runs each time it opens
 
-  // Asks the server whether this is the admin key, through the staff-only audit route (it changes nothing). A plain fetch, not call():
-  // on the chat page call() would take a wrong key's 401 for an ended sign-in and sign the person out.
+  // Asks the server whether this is the admin key, through the cheapest staff-only route (it reads one small file and changes nothing). A plain
+  // fetch, not call(): on the chat page call() would take a wrong key's 401 for an ended sign-in and sign the person out.
   async function check(key) {
     try {
-      const res = await fetch("/api/audit?limit=1", { headers: { "X-Admin-Key": key }, signal: AbortSignal.timeout?.(15_000) });
+      const res = await fetch("/api/staff/evals/status", { headers: { "X-Admin-Key": key }, signal: AbortSignal.timeout?.(15_000) });
       return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
     } catch {
       return { ok: false, status: 0, body: {} };

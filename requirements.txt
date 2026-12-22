@@ -29,6 +29,3 @@ torch>=2.6
 transformers==5.23.0
 pypdf==7.0.1
 python-docx==1.2.0
-
-# Tests
-pytest==9.2.0

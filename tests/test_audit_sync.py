@@ -224,6 +224,9 @@ def test_one_record_supabase_does_not_like_cannot_hold_up_the_others(remote):
     assert bad["question"] == "bad one" and "22P02" in bad["ship_error"]
     sent = len(remote.calls)
     assert audit.ship_pending() == 0 and len(remote.calls) == sent  # it is not sent again
+    remote.refuse = None  # the table is fixed, and the server starts again
+    audit.start_sync()
+    assert audit.ship_pending() == 1 and audit.sync_status()["refused"] == 0 and "bad one" in questions_in(remote)
 
 
 def test_a_deleted_document_is_copied_like_an_upload(remote):

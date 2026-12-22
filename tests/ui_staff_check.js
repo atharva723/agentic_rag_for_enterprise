@@ -30,7 +30,7 @@ const serverSays = (status, body) => {
 (async () => {
   serverSays(200, []);
   same(await staff.check("the-key"), { ok: true, status: 200, body: [] });
-  assert.strictEqual(calls[0].url, "/api/audit?limit=1", "the key is checked on a staff-only route");
+  assert.strictEqual(calls[0].url, "/api/staff/evals/status", "the key is checked on a staff-only route");
   assert.strictEqual(calls[0].options.headers["X-Admin-Key"], "the-key");
 
   serverSays(401, { detail: "Invalid admin key" });

@@ -23,11 +23,11 @@ def web_doc(n=1, date="2026-11-13"):
 
 
 def state(**extra):
-    return {"question": "How do I connect to the VPN?", "query": "vpn connect", "also": "", "public": True, "retries": 0, "docs": [], "citations": [], "trace": [], **extra}
+    return {"question": "How do I connect to the VPN?", "query": "vpn connect", "also": "", "public": True, "also_public": False, "retries": 0, "docs": [], "citations": [], "trace": [], **extra}
 
 
-def decision(route="kb", query="tidy query", also="", public=True):
-    return RouteDecision(route=route, query=query, also=also, public=public)
+def decision(route="kb", query="tidy query", also="", public=True, also_public=False):
+    return RouteDecision(route=route, query=query, also=also, public=public, also_public=also_public)
 
 
 EARLIER = [{"question": "How do I connect to the VPN?", "answer": "Open NovaConnect and approve the MFA prompt."}]
@@ -35,7 +35,7 @@ DROPPING = "What should I do if the company VPN keeps disconnecting?"
 
 
 def restated(standalone=DROPPING, query="VPN disconnecting", route="kb", public=False):
-    return FollowUpDecision(standalone=standalone, route=route, query=query, also="", public=public)
+    return FollowUpDecision(standalone=standalone, route=route, query=query, also="", public=public, also_public=False)
 
 
 # ---- router ----------------------------------------------------------------
@@ -44,7 +44,7 @@ def restated(standalone=DROPPING, query="VPN disconnecting", route="kb", public=
 def test_router_sends_it_questions_to_the_kb_with_a_tidy_search_query(fake_llm):
     fake_llm.decisions[RouteDecision] = [decision(query="  minimum password \n length  ", public=False)]
     out = router.route_question(state(question="wats the min lenght for a pw"))
-    assert out == {"route": "kb", "query": "minimum password length", "also": "", "public": False, "trace": ["Router → KB (search: minimum password length)"]}
+    assert out == {"route": "kb", "query": "minimum password length", "also": "", "public": False, "also_public": False, "trace": ["Router → KB (search: minimum password length)"]}
     assert "wats the min lenght for a pw" in fake_llm.prompts[0]
 
 
@@ -68,7 +68,13 @@ def test_router_drops_a_second_search_that_repeats_the_first(fake_llm):
 def test_router_answers_small_talk_directly(fake_llm):
     fake_llm.decisions[RouteDecision] = [decision(route="direct", query="something else", also="x", public=True)]
     out = router.route_question(state(question="Hello!"))
-    assert out == {"route": "direct", "query": "Hello!", "also": "", "public": False, "trace": ["Router → DIRECT"]}
+    assert out == {"route": "direct", "query": "Hello!", "also": "", "public": False, "also_public": False, "trace": ["Router → DIRECT"]}
+
+
+def test_router_sends_the_second_topic_to_the_web_only_when_it_is_public_on_its_own_or_web_search_is_on(fake_llm):
+    for second_is_public, button, expected in ((False, False, False), (True, False, True), (False, True, True)):
+        fake_llm.decisions[RouteDecision] = [decision(query="Teams outage", also="who approves software", public=True, also_public=second_is_public)]
+        assert router.route_question(state(web_allowed=button))["also_public"] is expected, (second_is_public, button)
 
 
 def test_router_plays_safe_when_the_model_reply_is_unreadable(fake_llm):
@@ -96,6 +102,7 @@ def test_router_restates_a_follow_up_so_it_makes_sense_on_its_own(fake_llm):
         "query": "VPN disconnecting",
         "also": "",
         "public": False,
+        "also_public": False,
         "standalone": DROPPING,
         "trace": [f"Follow-up understood as: {DROPPING}", "Router → KB (search: VPN disconnecting)"],
     }
@@ -188,6 +195,24 @@ def test_search_web_returns_the_results(monkeypatch):
     out = search_web(state())
     assert out["source_used"] == "web_search" and len(out["docs"]) == 2
     assert out["trace"] == ["Web search → 2 results"]
+
+
+def test_search_web_searches_a_second_public_topic_too_and_keeps_the_first_if_the_second_fails(monkeypatch):
+    asked = []
+
+    def search(query):
+        asked.append(query)
+        if query == "broken":
+            raise WebSearchError("limit")
+        return [web_doc(len(asked))]
+
+    monkeypatch.setattr(web_search, "search", search)
+    assert len(search_web(state(query="Teams outage", also="Windows news", also_public=True))["docs"]) == 2 and asked == ["Teams outage", "Windows news"]
+    asked.clear()
+    search_web(state(query="Teams outage", also="who approves software", also_public=False))
+    assert asked == ["Teams outage"]  # a company topic never leaves the network
+    out = search_web(state(query="Teams outage", also="broken", also_public=True))
+    assert len(out["docs"]) == 1 and out["trace"] == ["Web search failed → limit"]
 
 
 def test_search_web_survives_a_failed_search_and_says_why(monkeypatch):

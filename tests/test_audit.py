@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from conftest import answered
 from fastapi import HTTPException
 
 from app import audit
@@ -28,20 +29,20 @@ def days_ago(days):
 
 def add_row(audit_file, question, days_old):
     """A row written straight into the file with a chosen age, as if it had been saved that many days ago."""
-    audit.recent()  # makes the file and its columns when they are not there yet
+    answered()  # makes the file and its columns when they are not there yet
     with closing(sqlite3.connect(audit_file)) as con, con:
         con.execute("INSERT INTO query_audit (created_at, question, source_used, trace_json) VALUES (?, ?, 'direct', '[]')", (days_ago(days_old), question))
 
 
 def test_a_question_asked_with_an_account_records_who_asked_and_in_which_chat(audit_file):
     audit.write_audit("How do I reset my password?", "private_kb", ["Router → KB"], user_id=USER, conversation_id=CHAT)
-    (row,) = audit.recent()
+    (row,) = answered()
     assert (row["user_id"], row["conversation_id"], row["trace"]) == (USER, CHAT, ["Router → KB"])
 
 
 def test_a_question_asked_without_an_account_leaves_both_empty(audit_file):
     audit.write_audit("Hello!", "direct", ["Router → DIRECT"])
-    (row,) = audit.recent()
+    (row,) = answered()
     assert row["user_id"] is None and row["conversation_id"] is None
 
 
@@ -58,7 +59,7 @@ def test_an_audit_file_from_before_accounts_is_upgraded_in_place_and_keeps_its_r
     old.commit()
     old.close()
     audit.write_audit("a new question", "direct", [], user_id=USER, conversation_id=CHAT)
-    new, kept = audit.recent()  # newest first
+    new, kept = answered()  # newest first
     assert (new["question"], new["user_id"], new["conversation_id"]) == ("a new question", USER, CHAT)
     assert (kept["question"], kept["user_id"], kept["conversation_id"]) == ("an old question", None, None)
 
@@ -66,7 +67,7 @@ def test_an_audit_file_from_before_accounts_is_upgraded_in_place_and_keeps_its_r
 def test_opening_an_upgraded_file_again_is_harmless(audit_file):
     audit.write_audit("one", "direct", [])
     audit.write_audit("two", "direct", [], user_id=USER)
-    assert [row["question"] for row in audit.recent()] == ["two", "one"]
+    assert [row["question"] for row in answered()] == ["two", "one"]
 
 
 # ---- retention --------------------------------------------------------------------------------------------------------------
@@ -76,7 +77,7 @@ def test_saving_a_question_deletes_the_rows_older_than_the_retention_period(audi
     add_row(audit_file, "91 days ago", 91)
     add_row(audit_file, "89 days ago", 89)
     audit.write_audit("today", "direct", [])
-    assert [row["question"] for row in audit.recent()] == ["today", "89 days ago"]
+    assert [row["question"] for row in answered()] == ["today", "89 days ago"]
 
 
 def test_the_retention_period_is_a_setting(audit_file, monkeypatch):
@@ -84,7 +85,7 @@ def test_the_retention_period_is_a_setting(audit_file, monkeypatch):
     add_row(audit_file, "40 days ago", 40)
     add_row(audit_file, "20 days ago", 20)
     audit.write_audit("today", "direct", [])
-    assert [row["question"] for row in audit.recent()] == ["today", "20 days ago"]
+    assert [row["question"] for row in answered()] == ["today", "20 days ago"]
 
 
 def test_a_retention_of_zero_keeps_everything(audit_file, monkeypatch):
@@ -92,7 +93,7 @@ def test_a_retention_of_zero_keeps_everything(audit_file, monkeypatch):
     add_row(audit_file, "ages ago", 3000)
     audit.write_audit("today", "direct", [])
     assert audit.prune() == 0
-    assert [row["question"] for row in audit.recent()] == ["today", "ages ago"]
+    assert [row["question"] for row in answered()] == ["today", "ages ago"]
 
 
 def test_prune_deletes_the_old_rows_and_says_how_many(audit_file):
@@ -100,7 +101,7 @@ def test_prune_deletes_the_old_rows_and_says_how_many(audit_file):
         add_row(audit_file, f"{days} days ago", days)
     assert audit.prune() == 3
     assert audit.prune() == 0  # nothing left to delete
-    assert sorted(row["question"] for row in audit.recent()) == ["0 days ago", "10 days ago"]
+    assert sorted(row["question"] for row in answered()) == ["0 days ago", "10 days ago"]
 
 
 def test_prune_does_not_make_a_file_that_is_not_there(audit_file):
@@ -112,7 +113,7 @@ def test_start_up_trims_the_audit_log(audit_file):
     add_row(audit_file, "a year ago", 365)
     add_row(audit_file, "yesterday", 1)
     app_main.trim_audit()
-    assert [row["question"] for row in audit.recent()] == ["yesterday"]
+    assert [row["question"] for row in answered()] == ["yesterday"]
 
 
 def test_a_clean_up_problem_at_start_up_is_only_a_warning(monkeypatch, caplog):
@@ -137,7 +138,7 @@ ANSWER = {"source_used": "direct", "trace": ["Router → DIRECT"]}
 
 
 def rows_in(audit_file, table="query_audit"):
-    """Every row in the file, as dicts. recent() shows only answered questions and only the original columns."""
+    """Every row in the file, as dicts, with every column."""
     with closing(sqlite3.connect(audit_file)) as con:
         con.row_factory = sqlite3.Row
         return [dict(row) for row in con.execute(f"SELECT * FROM {table} ORDER BY id")]
@@ -224,18 +225,19 @@ def test_an_error_is_one_short_line(audit_file):
     assert "\n" not in row["error"] and len(row["error"]) == audit.MAX_ERROR and row["error"].startswith("RuntimeError: line one line two")
 
 
-def test_busy_and_failed_runs_are_in_the_file_but_not_in_recent(audit_file):
+def test_busy_and_failed_runs_are_in_the_file_too(audit_file):
     audit.Run("answered").finish(ANSWER, 5)
     audit.Run("busy one").fail("busy", RuntimeError("limit"))
     audit.Run("crashed").fail("error", RuntimeError("boom"))
-    assert [row["question"] for row in audit.recent()] == ["answered"]
     assert [(row["question"], row["status"]) for row in rows_in(audit_file)] == [("answered", "ok"), ("busy one", "busy"), ("crashed", "error")]
 
 
-def test_recent_gives_exactly_the_columns_it_always_gave(audit_file):
-    audit.Run("q", USER, CHAT).finish({**ANSWER, "tokens": {"m": 1}}, 5)
-    (row,) = audit.recent()
-    assert set(row) == {"id", "created_at", "question", "source_used", "user_id", "conversation_id", "trace"}  # /api/audit relies on this
+def test_an_answer_leaves_only_its_fingerprint(audit_file):
+    audit.Run("q").finish({**ANSWER, "answer": "the secret recipe"}, 5)
+    audit.Run("q").finish(ANSWER, 5)
+    first, second = rows_in(audit_file)
+    assert first["answer_hash"] == audit.fingerprint("the secret recipe") and second["answer_hash"] is None
+    assert "recipe" not in json.dumps(first)
 
 
 def test_a_problem_writing_the_record_never_reaches_the_caller(audit_file, monkeypatch, caplog):
@@ -274,7 +276,7 @@ def test_a_file_from_the_accounts_version_is_upgraded_for_the_control_plane_too(
     with closing(sqlite3.connect(audit_file)) as con:
         have = {row[1] for row in con.execute("PRAGMA table_info(query_audit)")}
     assert set(audit.ADDED_LATER) <= have
-    assert [row["question"] for row in audit.recent()] == ["an accounts-era question"]  # an old row counts as answered, and the busy one is not shown
+    assert [row["question"] for row in answered()] == ["an accounts-era question"]  # an old row counts as answered, and the busy one is not shown
 
 
 def test_uploads_are_logged_with_the_reason_and_expire_like_questions(audit_file):

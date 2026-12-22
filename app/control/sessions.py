@@ -7,6 +7,7 @@ A question asked before accounts existed has no chat and belongs to no session. 
 """
 from datetime import date, datetime
 
+from app import audit
 from app.control import runs
 from app.supabase import staff_reads
 
@@ -89,9 +90,10 @@ def _when(stamp) -> datetime | None:
         return None
 
 
-def match_answers(items: list[dict], messages: list[dict]) -> None:
-    """Give each answered question the answer saved in its chat: the same question text, and the closest time. Each saved answer is used once,
-    and a question with none gets None."""
+def match_answers(items: list[dict], messages: list[dict], fingerprints: dict | None = None) -> None:
+    """Give each answered question the answer saved in its chat: the same question text, and the closest time. A person can write messages into
+    their own chat, so when the audit record holds the answer's fingerprint only that answer is shown, and an answer to a record without one
+    is marked `unverified`. Each saved answer is used once, and a question with none gets None."""
     pairs, asked = [], None
     for message in messages:
         if message["role"] == "user":
@@ -101,19 +103,20 @@ def match_answers(items: list[dict], messages: list[dict]) -> None:
             asked = None
     used = set()
     for item in items:
-        item["answer"] = None
+        item["answer"], item["unverified"] = None, False
         at = _when(item["created_at"])
         if item["status"] != "ok" or at is None:  # a run that failed saved nothing
             continue
+        known = (fingerprints or {}).get(item.get("id"))
         close = [
             (abs((when - at).total_seconds()), number)
-            for number, (question, when, _) in enumerate(pairs)
-            if number not in used and question == item["question"] and when is not None
+            for number, (question, when, answer) in enumerate(pairs)
+            if number not in used and question == item["question"] and when is not None and (known is None or audit.fingerprint(answer) == known)
         ]
         if close and min(close)[0] <= MATCH_SECONDS:
             number = min(close)[1]
             used.add(number)
-            item["answer"] = pairs[number][2]
+            item["answer"], item["unverified"] = pairs[number][2], known is None
 
 
 def with_answers(chat: dict) -> dict:
@@ -126,5 +129,6 @@ def with_answers(chat: dict) -> dict:
     else:
         if not messages:
             problem = "This chat has no saved messages, so there are no answers to show. Its owner may have deleted it."
-    match_answers(chat["items"], messages)
+    rows = runs.read("SELECT id, answer_hash FROM query_audit WHERE conversation_id = ?", (chat["id"],))
+    match_answers(chat["items"], messages, {row["id"]: row["answer_hash"] for row in rows})
     return {**chat, "answers_problem": problem}

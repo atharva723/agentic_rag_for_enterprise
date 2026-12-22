@@ -56,7 +56,7 @@ Normally the router alone decides whether the web may be used (`public`). The ch
 
 ## Two-part questions
 
-If a question asks two different things, the router writes a second short search (`also`). Each search takes turns filling the evidence (up to `TOP_K` + 2 chunks), so both topics are represented. The router does not always split (a three-part question may still be merged), and then the agent may only find part of the answer.
+If a question asks two different things, the router writes a second short search (`also`). Each search takes turns filling the evidence (up to `TOP_K` + 2 chunks), so both topics are represented. On the web, the second topic is searched only if the router judged it public on its own (`also_public`), at the cost of one more search credit. The router does not always split (a three-part question may still be merged), and then the agent may only find part of the answer.
 
 ## Two models, on purpose
 

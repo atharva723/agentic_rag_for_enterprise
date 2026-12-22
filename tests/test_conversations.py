@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from conftest import parse_events
+from conftest import answered, parse_events
 from fastapi.testclient import TestClient
 
 from app import audit
@@ -202,7 +202,7 @@ def titles(name="ana"):
 
 
 def audit_rows():
-    """Every row in the audit file, busy and failed runs included (audit.recent() shows only answered questions)."""
+    """Every row in the audit file, busy and failed runs included (answered() shows only answered questions)."""
     path = get_settings().audit_db
     if not path.exists():
         return []
@@ -372,7 +372,7 @@ def test_the_first_question_names_the_chat_but_a_title_the_user_chose_is_kept():
 def test_the_audit_log_records_who_asked_and_in_which_chat():
     chat_id = new_chat()
     say(chat_id, "How do I connect to the VPN?")
-    (row,) = audit.recent()
+    (row,) = answered()
     assert (row["question"], row["user_id"], row["conversation_id"]) == ("How do I connect to the VPN?", ANA, chat_id)
 
 
@@ -466,7 +466,7 @@ def test_someone_elses_chat_is_a_404_and_costs_no_ai_tokens(store, agent):
     agent.calls.clear()
     reply = say(chat_id, "Ben tries to use Ana's chat", name="ben")
     assert reply.status_code == 404 and agent.calls == []
-    assert len(store.messages) == 2 and audit.recent()[0]["user_id"] == ANA  # nothing was added, and nothing audited for Ben
+    assert len(store.messages) == 2 and answered()[0]["user_id"] == ANA  # nothing was added, and nothing audited for Ben
 
 
 def test_ben_cannot_read_rename_or_delete_anas_chat():
@@ -567,7 +567,7 @@ def test_the_ai_being_busy_is_a_plain_429_nothing_is_saved_and_the_run_is_record
     monkeypatch.setattr("app.api.chat.ask", busy)
     reply = say(chat_id, "A question")
     assert reply.status_code == 429 and "busy" in reply.json()["detail"] and "tokens per day" not in reply.text
-    assert store.messages == [] and audit.recent() == []  # not an answered question, so not in the list staff already know
+    assert store.messages == [] and answered() == []  # not an answered question, so not in the list staff already know
     (row,) = audit_rows()
     assert (row["status"], row["source_used"], row["question"]) == ("busy", "none", "A question")
     assert "tokens per day limit reached" in row["error"]  # staff see the provider's own words. The person did not
@@ -627,7 +627,7 @@ def test_a_person_can_ask_only_so_many_questions_a_minute(store, agent, monkeypa
     reply = say(chat_id, "Question 3")
     assert reply.status_code == 429 and 1 <= int(reply.headers["retry-after"]) <= 60
     assert "The limit is 2 questions a minute" in reply.json()["detail"] and "Please wait" in reply.json()["detail"]
-    assert len(agent.calls) == 2 and len(store.messages) == 4 and len(audit.recent()) == 2  # the refused question ran, saved and audited nothing
+    assert len(agent.calls) == 2 and len(store.messages) == 4 and len(answered()) == 2  # the refused question ran, saved and audited nothing
 
 
 def test_the_daily_limit_says_so_and_how_long_to_wait(monkeypatch):
@@ -743,7 +743,7 @@ def test_a_streamed_question_is_saved_audited_and_remembered_like_any_other(stor
     chat_id = new_chat()
     stream(chat_id, "How do I connect to the VPN?")
     assert [m["role"] for m in store.messages] == ["user", "assistant"]
-    (row,) = audit.recent()
+    (row,) = answered()
     assert (row["user_id"], row["conversation_id"], row["trace"]) == (ANA, chat_id, ["Router → KB", "Answer generated from PRIVATE KB"])
     assert titles() == ["How do I connect to the VPN?"]
     stream(chat_id, "What if it keeps dropping?")
@@ -784,7 +784,7 @@ def test_a_busy_ai_service_ends_the_stream_with_an_error_event_and_the_question_
     (first, last) = parse_events(res.text)
     assert first == ("step", agent.steps[0]) and last[0] == "error" and last[1]["status"] == 429
     assert "busy" in last[1]["detail"] and "tokens per day" not in res.text  # no provider details leak
-    assert store.messages == [] and audit.recent() == []  # not an answered question
+    assert store.messages == [] and answered() == []  # not an answered question
     (row,) = audit_rows()
     assert row["status"] == "busy" and json.loads(row["detail_json"])["steps"][0]["failed"] is True  # the step that had started when the AI said no
     monkeypatch.setattr("app.api.chat.ask", agent)

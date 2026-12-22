@@ -15,7 +15,7 @@ def route_question(state: AgentState) -> dict:
     """
     question = state["question"]
     history = state.get("history")
-    unsure = dict(route="kb", query=question, also="", public=False)  # unreadable reply: search the KB only, never the web
+    unsure = dict(route="kb", query=question, also="", public=False, also_public=False)  # unreadable reply: search the KB only, never the web
     if history:
         prompt = prompts.ROUTER.format(question=prompts.FOLLOW_UP.format(question=question, history=prompts.format_history(history)))
         default = FollowUpDecision(**unsure, standalone=question)
@@ -38,10 +38,12 @@ def route_question(state: AgentState) -> dict:
     trace = [f"Follow-up understood as: {standalone}", line] if standalone != question else [line]
     # The person turned web search on, so a question that looks company-only may use the web. Not when the router's reply was unreadable
     # (the decision is the default): the query is then the question as typed, never cleaned of names and secrets, so it stays off the web.
-    opened = kb and not decision.public and bool(state.get("web_allowed")) and decision is not default
+    company_only = not decision.public or (bool(also) and not decision.also_public)  # either part of the question
+    opened = kb and company_only and bool(state.get("web_allowed")) and decision is not default
     if opened:
         trace.append(WEB_ON)
     out = {"route": decision.route, "query": query, "also": also, "public": (kb and decision.public) or opened, "trace": trace}
+    out["also_public"] = bool(also) and (decision.also_public or opened)
     if history:
         out["standalone"] = standalone
     return out

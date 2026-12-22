@@ -36,14 +36,18 @@ def retrieve_kb(state: AgentState) -> dict:
 
 
 def search_web(state: AgentState) -> dict:
-    """Reads: query. Writes: docs, source_used="web_search", trace. Only runs when the KB evidence was weak.
+    """Reads: query, also, also_public. Writes: docs, source_used="web_search", trace. Only runs when the KB evidence was weak.
 
-    If the search fails, the flow carries on with no web evidence (and says why in the trace) instead of crashing the chat.
+    A second topic is searched too (one more search credit), but only when it was judged public on its own.
+    If a search fails, the flow carries on with what it has (and says why in the trace) instead of crashing the chat.
     """
+    docs = []
     try:
         docs = web_search.search(state["query"])
+        if state["also_public"]:
+            docs = _merge(docs, web_search.search(state["also"]), get_settings().top_k + 2)
         line = f"Web search → {len(docs)} results"
     except WebSearchError as exc:
         log.warning("Web search failed: %s", exc)
-        docs, line = [], f"Web search failed → {exc}"
+        line = f"Web search failed → {exc}"
     return {"docs": docs, "source_used": "web_search", "trace": [line]}

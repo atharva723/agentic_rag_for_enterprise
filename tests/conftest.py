@@ -3,6 +3,7 @@ import json
 import math
 import re
 import zlib
+from contextlib import closing
 from types import SimpleNamespace
 
 import httpx
@@ -51,6 +52,13 @@ class Clock:
 @pytest.fixture
 def clock():
     return Clock()
+
+
+def answered() -> list[dict]:
+    """The answered questions in the audit file, newest first."""
+    with closing(audit.connect()) as con:
+        rows = con.execute("SELECT * FROM query_audit WHERE status IS NULL OR status = 'ok' ORDER BY id DESC").fetchall()
+    return [{**dict(row), "trace": json.loads(row["trace_json"])} for row in rows]
 
 
 @pytest.fixture(autouse=True)

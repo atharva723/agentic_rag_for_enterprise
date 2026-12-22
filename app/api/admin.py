@@ -1,12 +1,13 @@
 """Staff-only endpoints. Every route here needs the X-Admin-Key header."""
 import logging
 import secrets
+import tempfile
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 
-from app.audit import note_upload, recent
+from app.audit import note_upload
 from app.config import get_settings
 from app.rag import store
 from app.rag.ingest import SUPPORTED, ingest_file
@@ -46,16 +47,18 @@ def ingest(file: UploadFile = File(...)):
     size = len(data)
     dest = get_settings().upload_dir / name
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    try:
-        chunks = ingest_file(dest)
-    except ValueError as exc:  # an empty or unreadable document
-        dest.unlink(missing_ok=True)
-        note("failed", error=str(exc))
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:  # the knowledge base could not take it (Pinecone, the embedding model...): the page gets a plain 500, staff get the reason
-        note("failed", error=f"{type(exc).__name__}: {exc}")
-        raise
+    with tempfile.TemporaryDirectory(dir=dest.parent, ignore_cleanup_errors=True) as tmp:  # an earlier copy stays until the new one has loaded
+        draft = Path(tmp) / name  # the same name: it is what the chunks are filed under
+        draft.write_bytes(data)
+        try:
+            chunks = ingest_file(draft)
+        except ValueError as exc:  # an empty or unreadable document
+            note("failed", error=str(exc))
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:  # the knowledge base could not take it (Pinecone, the embedding model...): the page gets a plain 500, staff get the reason
+            note("failed", error=f"{type(exc).__name__}: {exc}")
+            raise
+        draft.replace(dest)
     note("ok", chunks=chunks)
     return {"file": name, "chunks": chunks}
 
@@ -78,8 +81,3 @@ def remove_document(name: str):
         raise HTTPException(status_code=404, detail="No such document.")
     note_upload(name, "deleted", chunks=removed, duration_ms=round((time.perf_counter() - started) * 1000))
     return {"file": name, "chunks": removed}
-
-
-@router.get("/audit")
-def audit(limit: int = Query(50, ge=1, le=500)):
-    return recent(limit)

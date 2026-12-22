@@ -18,6 +18,7 @@ class RouteDecision(BaseModel):
     query: str = Field(description="A short search query for the message. For 'direct', repeat the message.")
     also: str = Field(description="A second short search query, only if the message asks about two separate things. Otherwise an empty string.")
     public: bool = Field(description="True if public web pages could answer it. False if it needs the company's own information.")
+    also_public: bool = Field(description="The same test as public, for the second query alone. False if there is no second query.")
 
 
 class Restated(BaseModel):
@@ -49,6 +50,7 @@ class AgentState(TypedDict):
     query: str  # what we search with (changes when the question is rewritten)
     also: str  # a second search for a second topic in the question ("" if there is only one)
     public: bool  # can public web pages answer this? False means it needs company information, so the web is never searched
+    also_public: bool  # the same for `also`: only then does the second topic go to the web
     web_allowed: bool  # the person turned web search on for this question. Set by ask(), read only by the router, which then opens the web (public)
     route: Route
     docs: list[Document]  # current evidence, from the KB or the web
