@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf9f2">
+  <title>Agentic RAG | System Health</title>
+  <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/staff/staff.css">
+</head>
+<body class="page gated">
+  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <main class="gate" id="gate" role="status">
+    <img src="/assets/pixel-bot.png" alt="">
+    <h1 id="gate-title">Checking staff access…</h1>
+    <p id="gate-text"></p>
+    <div class="row" id="gate-actions" hidden>
+      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <a class="btn" href="/chat/">Back to Chat</a>
+    </div>
+  </main>
+
+  <header class="page-header">
+    <div class="page-header-inner">
+      <div class="page-left">
+        <a class="page-brand" href="/">
+          <span class="mark"><span class="ms" aria-hidden="true">auto_awesome_motion</span></span>
+          <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
+        </a>
+        <nav class="page-nav" aria-label="Main">
+          <a href="/staff/overview/" data-staff>Overview</a>
+          <a href="/staff/sessions/" data-staff>Sessions</a>
+          <a href="/staff/kb/" data-staff>Knowledge Base</a>
+          <a href="/staff/evals/" data-staff>Evaluation</a>
+          <a href="/staff/health/" data-staff aria-current="page">Health</a>
+        </nav>
+      </div>
+      <div class="page-right">
+        <a class="btn btn-strong" href="/chat/"><span class="ms ms-sm" aria-hidden="true">arrow_back</span><span>Return to Chat</span></a>
+        <span class="divider-v"></span>
+        <span class="avatar" aria-hidden="true"><img src="/assets/astronaut.png" alt=""></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div class="page-title">
+      <div class="copy">
+        <h1>System Health</h1>
+        <span class="page-sub">Free checks of the services behind the assistant</span>
+      </div>
+      <div class="title-actions">
+        <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+      </div>
+    </div>
+
+    <p class="form-note" id="note" role="status" hidden></p>
+
+    <section class="panel" aria-labelledby="health-title">
+      <div class="panel-head">
+        <h2 id="health-title">Services</h2>
+        <span class="health-summary"><span class="status-dot busy" id="summary-dot" aria-hidden="true"></span><b id="summary-text" role="status">Checking the services…</b></span>
+      </div>
+      <ul class="health-list" id="health-list"></ul>
+      <p class="muted-line" id="health-when"></p>
+    </section>
+  </main>
+
+  <script src="/shared/common.js"></script>
+  <script src="/shared/staff.js"></script>
+  <script src="/staff/portal.js"></script>
+  <script src="/staff/health/health.js"></script>
+</body>
+</html>

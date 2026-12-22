@@ -53,7 +53,7 @@ class Network:
         self.calls, self.requests = [], []  # (method, host, path) and the requests themselves
         self.groq = (200, {"data": [{"id": "openai/gpt-oss-120b", "active": True}, {"id": "openai/gpt-oss-20b", "active": True}]})
         self.tavily = (200, {"key": {"usage": 3, "limit": None}, "account": {"current_plan": "Researcher", "plan_usage": 120, "plan_limit": 1000}})
-        self.settings = (200, {"external": {"email": True}, "disable_signup": False, "mailer_autoconfirm": False})
+        self.settings = (200, {"external": {"email": True}, "disable_signup": True, "mailer_autoconfirm": False})
         self.tables = (401, {"code": "42501", "message": "permission denied for table conversations"})
         self.errors = {}  # host -> an exception to raise instead of answering
         self.held = {}  # host -> an Event: the request waits for it, like a service that hangs
@@ -138,7 +138,7 @@ def test_when_everything_works_every_service_is_ok_and_the_checks_only_read(worl
     assert found["pinecone"]["detail"] == "The index is ready and holds 3 chunks."
     assert found["tavily"]["detail"] == "120 of 1,000 credits used this billing cycle." and found["tavily"]["notes"] == ["plan: Researcher"]
     assert found["supabase"]["detail"] == "The project answers, sign-in is on and the chat tables are in place."
-    assert found["supabase"]["notes"] == ["sign-ups: open", "email confirmation: on"]
+    assert found["supabase"]["notes"] == ["sign-ups: closed", "email confirmation: on"]
     # exactly these calls, and every one only reads: nothing spends an AI token or a search credit, nothing is written or deleted
     assert sorted(world.calls) == sorted(
         [("GET", HOST["groq"], "/openai/v1/models"), ("GET", HOST["tavily"], "/usage"), ("GET", HOST["supabase"], "/auth/v1/settings"), ("GET", HOST["supabase"], "/rest/v1/conversations")]
@@ -476,6 +476,12 @@ def test_what_the_project_says_about_sign_ups_and_email_confirmation_is_shown(wo
     world.settings = (200, {"external": {"email": True}, "disable_signup": True, "mailer_autoconfirm": True})
     service = check("supabase")
     assert service["status"] == "ok" and service["notes"] == ["sign-ups: closed", "email confirmation: off"]
+
+
+def test_open_sign_ups_are_a_warning_because_anyone_could_make_an_account(world):
+    world.settings = (200, {"external": {"email": True}, "disable_signup": False, "mailer_autoconfirm": False})
+    service = check("supabase")
+    assert service["status"] == "warn" and "anyone can create an account" in service["detail"] and service["notes"][0] == "sign-ups: open"
 
 
 @pytest.mark.parametrize(

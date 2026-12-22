@@ -50,6 +50,10 @@ INGEST_SCHEMA = """CREATE TABLE IF NOT EXISTS ingest_log (
     shipped_at TEXT,
     ship_error TEXT
 )"""
+REVIEW_SCHEMA = """CREATE TABLE IF NOT EXISTS reviews (
+    run_id INTEGER PRIMARY KEY,
+    reviewed_at TEXT NOT NULL
+)"""  # which questions staff have marked as reviewed (query_audit ids are never reused)
 ADDED_LATER = {  # not in the first versions of the file: added in place when a file is opened
     "user_id": "TEXT",  # accounts: who asked
     "conversation_id": "TEXT",  # accounts: in which chat
@@ -101,6 +105,7 @@ def connect() -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute(SCHEMA)
     con.execute(INGEST_SCHEMA)
+    con.execute(REVIEW_SCHEMA)
     have = {row["name"] for row in con.execute("PRAGMA table_info(query_audit)")}
     for name, kind in ADDED_LATER.items():
         if name not in have:
@@ -121,7 +126,10 @@ def _delete_expired(con: sqlite3.Connection) -> int:
     if days <= 0:
         return 0
     cutoff = _cutoff(days)
-    return sum(con.execute(f"DELETE FROM {table} WHERE created_at < ?", (cutoff,)).rowcount for table in audit_store.TABLES)
+    deleted = sum(con.execute(f"DELETE FROM {table} WHERE created_at < ?", (cutoff,)).rowcount for table in audit_store.TABLES)
+    if deleted:
+        con.execute("DELETE FROM reviews WHERE run_id NOT IN (SELECT id FROM query_audit)")
+    return deleted
 
 
 def prune() -> int:
@@ -164,6 +172,21 @@ def write_audit(
             ),
         )  # fmt: skip
         _delete_expired(con)  # the table stays small, so this takes a moment even on every question
+
+
+def set_reviewed(run_id: int, reviewed: bool) -> bool:
+    """Mark a question as looked at by staff (or take the mark off). False when there is no such record. Kept in this file only: it is not
+    copied to Supabase."""
+    if not get_settings().audit_db.exists():
+        return False
+    with closing(connect()) as con, con:
+        if not con.execute("SELECT 1 FROM query_audit WHERE id = ?", (run_id,)).fetchone():
+            return False
+        if reviewed:
+            con.execute("INSERT OR IGNORE INTO reviews (run_id, reviewed_at) VALUES (?, ?)", (run_id, _now()))
+        else:
+            con.execute("DELETE FROM reviews WHERE run_id = ?", (run_id,))
+    return True
 
 
 def recent(limit: int = 50) -> list[dict]:

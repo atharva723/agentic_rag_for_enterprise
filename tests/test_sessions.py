@@ -55,7 +55,7 @@ def titles(**filters):
 
 
 def test_a_log_that_is_not_there_yet_gives_no_sessions_and_no_file_is_made(audit_file):
-    assert sessions.sessions(now=NOW) == {"items": [], "totals": {"sessions": 0, "people": 0, "questions": 0, "failed": 0}, "next": None}
+    assert sessions.sessions(now=NOW) == {"items": [], "totals": {"sessions": 0, "people": 0, "questions": 0, "failed": 0, "attention": 0}, "next": None}
     assert sessions.session(CHAT_1) is None
     assert not audit_file.exists()
 
@@ -75,7 +75,7 @@ def test_a_listed_session_has_exactly_the_fields_the_page_uses():
     add()
     report = sessions.sessions(30, now=NOW)
     assert set(report) == {"items", "totals", "next"}
-    assert set(report["items"][0]) == {"id", "user_id", "title", "questions", "failed", "started_at", "last_at"}  # nothing internal, no ids of rows
+    assert set(report["items"][0]) == {"id", "user_id", "title", "questions", "failed", "unconfirmed", "attention", "tokens", "started_at", "last_at"}  # nothing internal, no ids of rows
 
 
 def test_questions_with_no_chat_belong_to_no_session():
@@ -84,7 +84,7 @@ def test_questions_with_no_chat_belong_to_no_session():
     add("an empty chat id", "")
     report = sessions.sessions(30, now=NOW)
     assert [chat["title"] for chat in report["items"]] == ["in a chat"]
-    assert report["totals"] == {"sessions": 1, "people": 1, "questions": 1, "failed": 0}
+    assert report["totals"] == {"sessions": 1, "people": 1, "questions": 1, "failed": 0, "attention": 0}
 
 
 def test_a_question_that_was_not_answered_counts_as_failed_and_an_old_row_counts_as_answered():
@@ -112,7 +112,7 @@ def test_a_chat_is_listed_when_it_had_a_question_in_the_period_and_its_numbers_c
     add("only old", CHAT_2, at=NOW - 40 * D)
     week = sessions.sessions(7, now=NOW)
     assert [(chat["id"], chat["questions"], chat["started_at"]) for chat in week["items"]] == [(CHAT_1, 2, (NOW - 40 * D).isoformat())]
-    assert week["totals"] == {"sessions": 1, "people": 1, "questions": 2, "failed": 0}
+    assert week["totals"] == {"sessions": 1, "people": 1, "questions": 2, "failed": 0, "attention": 0}
     assert {chat["id"] for chat in sessions.sessions(90, now=NOW)["items"]} == {CHAT_1, CHAT_2}
 
 
@@ -127,7 +127,7 @@ def test_the_user_filter_keeps_the_chats_of_the_people_whose_id_starts_with_it()
     add("b1", CHAT_2, user=USER_B)
     add("a2", CHAT_3, user=USER_A)
     mine = sessions.sessions(30, user=USER_A[:8], now=NOW)
-    assert [chat["title"] for chat in mine["items"]] == ["a2", "a1"] and mine["totals"] == {"sessions": 2, "people": 1, "questions": 2, "failed": 0}
+    assert [chat["title"] for chat in mine["items"]] == ["a2", "a1"] and mine["totals"] == {"sessions": 2, "people": 1, "questions": 2, "failed": 0, "attention": 0}
     assert titles(user=USER_B) == ["b1"] and titles(user="nobody") == []
     assert [titles(user=text) for text in ("%", "_", "\\")] == [[], [], []]  # wildcards are plain characters: an id has none of them
 
@@ -146,8 +146,8 @@ def test_the_totals_count_every_match_and_a_page_is_only_part_of_them():
     add("b2", CHAT_3, user=USER_B, status="error", source="none")
     page = sessions.sessions(30, limit=2, now=NOW)
     assert len(page["items"]) == 2 and page["next"] is not None
-    assert page["totals"] == {"sessions": 3, "people": 2, "questions": 4, "failed": 2}
-    assert sessions.sessions(30, user=USER_B, now=NOW)["totals"] == {"sessions": 2, "people": 1, "questions": 2, "failed": 1}
+    assert page["totals"] == {"sessions": 3, "people": 2, "questions": 4, "failed": 2, "attention": 2}
+    assert sessions.sessions(30, user=USER_B, now=NOW)["totals"] == {"sessions": 2, "people": 1, "questions": 2, "failed": 1, "attention": 1}
 
 
 def test_pages_follow_each_other_without_gaps_or_repeats():
@@ -167,7 +167,34 @@ def test_pages_follow_each_other_without_gaps_or_repeats():
 def test_a_long_first_question_is_cut_in_the_list_and_in_a_chat():
     add("x" * 1000)
     assert titles() == ["x" * 160 + "…"]
-    assert sessions.session(CHAT_1)["items"][0]["question"] == "x" * 300 + "…"  # the same cut as the Executions list
+    assert sessions.session(CHAT_1)["items"][0]["question"] == "x" * 1000  # a chat shows each question in full
+
+
+def test_a_chat_is_found_by_its_outcome_its_words_and_its_dates_which_one_question_has_to_match():
+    add("vpn down", CHAT_1, at=NOW - 3 * D, source="fallback")
+    add("printer broken", CHAT_1, at=NOW)
+    add("reset password", CHAT_2, user=USER_B, at=NOW)
+    assert titles(outcome="unconfirmed") == ["vpn down"] and titles(outcome="company_docs") == ["reset password", "vpn down"]
+    assert titles(text="printer") == ["vpn down"] and titles(text="printer", outcome="unconfirmed") == []  # not the same question
+    today = NOW.date()
+    assert titles(start=today, outcome="unconfirmed") == [] and titles(end=today - D) == ["vpn down"]
+
+
+def test_the_token_filter_is_for_the_whole_chat():
+    for chat, tokens in ((CHAT_1, {"a": 600}), (CHAT_1, {"a": 500}), (CHAT_2, {"a": 900})):
+        audit.write_audit("q", "private_kb", [], USER_A, chat, status="ok", tokens=tokens)
+    found = sessions.sessions(30, min_tokens=1000)
+    assert [(chat["id"], chat["tokens"]) for chat in found["items"]] == [(CHAT_1, 1100)]
+
+
+def test_a_chat_needs_attention_until_its_problems_are_reviewed():
+    broke = add("broke", CHAT_1, status="error", source="none")
+    add("fine", CHAT_2)
+    (chat,) = sessions.sessions(30, now=NOW, outcome="attention")["items"]
+    assert (chat["id"], chat["attention"]) == (CHAT_1, 1)
+    audit.set_reviewed(broke, True)
+    assert sessions.sessions(30, now=NOW, outcome="attention")["items"] == []
+    assert sessions.sessions(30, now=NOW, outcome="problem")["items"][0]["attention"] == 0  # still a problem, but looked at
 
 
 def test_the_sessions_add_up_to_the_overview():
@@ -180,15 +207,16 @@ def test_the_sessions_add_up_to_the_overview():
 # ---- one session ----------------------------------------------------------------------------------------------------------------
 
 
-def test_one_session_lists_its_questions_oldest_first_as_the_executions_list_shows_them():
+def test_one_session_lists_its_questions_oldest_first_as_the_executions_list_shows_them_with_flags():
     ids = [add("first", at=NOW - 2 * D), add("second", at=NOW - D, status="busy", source="none"), add("third")]
     add("another chat", CHAT_2, user=USER_B)
     chat = sessions.session(CHAT_1)
-    assert set(chat) == {"id", "user_id", "questions", "failed", "started_at", "last_at", "truncated", "items"}
-    assert (chat["id"], chat["user_id"], chat["questions"], chat["failed"], chat["truncated"]) == (CHAT_1, USER_A, 3, 1, False)
+    assert set(chat) == {"id", "user_id", "title", "questions", "failed", "unconfirmed", "attention", "tokens", "started_at", "last_at", "truncated", "items"}
+    assert (chat["id"], chat["user_id"], chat["title"], chat["questions"], chat["failed"], chat["attention"], chat["truncated"]) == (CHAT_1, USER_A, "first", 3, 1, 1, False)
     assert (chat["started_at"], chat["last_at"]) == ((NOW - 2 * D).isoformat(), NOW.isoformat())
     assert [item["id"] for item in chat["items"]] == ids and [item["question"] for item in chat["items"]] == ["first", "second", "third"]
-    assert chat["items"][1] == runs.executions(30, text="second", now=NOW)["items"][0]  # the same fields, so the page draws them with the same code
+    listed = runs.executions(30, text="second", now=NOW)["items"][0]
+    assert chat["items"][1] == {**listed, "flags": [], "error": None}  # the same fields, so the page draws them with the same code
 
 
 def test_a_chat_with_more_questions_than_are_listed_shows_the_first_ones_and_says_so(monkeypatch):
@@ -252,7 +280,8 @@ def test_the_routes_serve_the_reports():
     "query",
     [
         "sessions?days=0", "sessions?days=3651", "sessions?days=x", "sessions?tz=841", "sessions?tz=-721", "sessions?limit=0", "sessions?limit=101",
-        "sessions?before=0", f"sessions?user={'x' * 65}", f"sessions/{'x' * 65}",
+        "sessions?before=0", f"sessions?user={'x' * 101}", f"sessions/{'x' * 65}", "sessions?outcome=bogus", "sessions?start=yesterday",
+        "sessions?start=1999-12-31", "sessions?end=2100-01-02", "sessions?min_tokens=-1",
     ],
 )  # fmt: skip
 def test_bad_input_is_refused_before_anything_is_read(query, audit_file):

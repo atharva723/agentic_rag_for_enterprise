@@ -179,9 +179,9 @@ def test_a_run_only_on_this_computer_is_listed_marked_and_explained(eval_table):
     here = save(a_run("agent", day=2))
     found = evalruns.runs()
     assert [(item["id"], item["synced"]) for item in found["items"]] == [(here, False), (there, True)]
-    assert found["notice"] == "1 saved run is only on this computer, not in the Supabase table yet. `python -m evals --sync` copies it."
+    assert found["notice"] == "1 saved run is only on this computer, not in the history in Supabase yet." and found["unsynced"] == 1
     save(a_run("agent", day=3))
-    assert evalruns.runs()["notice"].startswith("2 saved runs are only on this computer") and "copies them" in evalruns.runs()["notice"]
+    assert evalruns.runs()["notice"].startswith("2 saved runs are only on this computer") and evalruns.runs()["unsynced"] == 2
 
 
 def test_a_saved_run_that_the_table_has_is_listed_once(eval_table):
@@ -454,10 +454,45 @@ def test_a_process_that_cannot_be_started_is_a_plain_error_that_leaks_no_path(mo
     assert evalruns._child is None and evalruns.status()["state"] == "idle"
 
 
+# ---- "Sync now", and the tokens a day used ----------------------------------------------------------------------------------------
+
+
+def test_sync_runs_the_tools_own_copy_command_and_returns_what_it_said(monkeypatch):
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 0, stdout=b"copied 1 run to the Supabase table eval_runs\n", stderr=b"")
+
+    monkeypatch.setattr(evalruns.subprocess, "run", run)
+    assert client.post("/api/staff/evals/sync", headers=ADMIN).json() == {"ok": True, "message": "copied 1 run to the Supabase table eval_runs"}
+    ((command, kwargs),) = seen
+    assert command == [sys.executable, "-m", "evals", "--sync"] and kwargs["cwd"] == ROOT and kwargs["timeout"] == evalruns.SYNC_TIMEOUT
+
+
+@pytest.mark.parametrize("error, status", [(subprocess.TimeoutExpired("x", 90), 504), (FileNotFoundError("C:/private/python"), 500)])
+def test_a_sync_that_cannot_finish_is_a_plain_error(monkeypatch, error, status):
+    def run(command, **kwargs):
+        raise error
+
+    monkeypatch.setattr(evalruns.subprocess, "run", run)
+    res = client.post("/api/staff/evals/sync", headers=ADMIN)
+    assert res.status_code == status and "private" not in res.text
+
+
+def test_the_tokens_of_recent_runs_add_up_by_model():
+    for day, tokens in ((1, {"big": 100}), (2, {"big": 5, "small": 7})):
+        run = a_run("agent", day=day)
+        run["scores"] = {**run["scores"], "tokens": tokens}
+        save(run)
+    assert evalruns.tokens_since(datetime(2026, 6, 1, tzinfo=timezone.utc)) == {"big": 105, "small": 7}
+    assert evalruns.tokens_since(datetime(2026, 6, 2, tzinfo=timezone.utc)) == {"big": 5, "small": 7}
+
+
 # ---- the routes -------------------------------------------------------------------------------------------------------------------
 
 
-ROUTES = [("get", "/evals"), ("get", "/evals/status"), ("get", "/evals/agent-20260601T120000Z"), ("post", "/evals/run")]
+ROUTES = [("get", "/evals"), ("get", "/evals/status"), ("get", "/evals/agent-20260601T120000Z"), ("post", "/evals/run"), ("post", "/evals/sync")]
 
 
 @pytest.mark.parametrize("method, path", ROUTES)
@@ -480,7 +515,7 @@ def test_the_routes_are_off_when_no_admin_key_is_set_and_say_so(monkeypatch, pop
 def test_the_list_route_serves_the_report():
     run_id = save(a_run("agent"))
     body = client.get("/api/staff/evals", headers=ADMIN).json()
-    assert set(body) == {"source", "notice", "items", "status"} and [item["id"] for item in body["items"]] == [run_id]
+    assert set(body) == {"source", "notice", "unsynced", "items", "status"} and [item["id"] for item in body["items"]] == [run_id]
 
 
 def test_the_status_route_is_not_taken_for_a_run_id():

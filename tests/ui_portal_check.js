@@ -1,4 +1,4 @@
-// Checks the staff portal helpers (ui/portal.js) by running the real file under Node, with a tiny stand-in for the page's elements:
+// Checks the staff portal helpers (ui/staff/portal.js) by running the real file under Node, with a tiny stand-in for the page's elements:
 // how a staff route is called (and what a refused key does), the number and time formats, and the bars, chart and table row it draws.
 // Run by tests/test_ui_portal.py. Exits with an error message when a check fails.
 process.env.TZ = "America/Los_Angeles"; // a zone behind UTC: a date read as UTC would show the day before
@@ -26,7 +26,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 const source = (name) => fs.readFileSync(path.join(__dirname, "..", "ui", name), "utf8");
-vm.runInContext(source("common.js") + "\n" + source("portal.js") + "\n;globalThis.api = { portal, adminKey };", sandbox);
+vm.runInContext(source("shared/common.js") + "\n" + source("staff/portal.js") + "\n;globalThis.api = { portal, adminKey };", sandbox);
 const { portal, adminKey } = sandbox.api;
 
 const plain = (x) => JSON.parse(JSON.stringify(x ?? null)); // objects made in the sandbox have their own Object.prototype
@@ -71,11 +71,34 @@ const named = (node, tag) => node.children.filter((child) => child.tag === tag);
     assert.ok(portal.zone() < 0, "a zone behind UTC is sent as minutes WEST of it, so the server counts the viewer's own day");
   }
 
-  // ---- status pills ----
-  for (const [status, className, label] of [["ok", "status ok", "Answered"], ["busy", "status busy", "AI busy"], ["error", "status error", "Failed"], ["unconfirmed", "status unconfirmed", "Not confirmed"], ["something new", "status error", "Failed"]]) {
-    const badge = portal.pill(status);
-    assert.deepStrictEqual([badge.className, textOf(badge)], [className, label], status);
+  // ---- outcome badges ----
+  const outcomes = [["company_docs", "ok", "Company docs"], ["web", "ok", "Web"], ["chat", "ok", "Chat only"], ["answered", "ok", "Answered"], ["unconfirmed", "unconfirmed", "Not confirmed"], ["busy", "busy", "AI busy"], ["error", "error", "Error"], ["something new", "error", "Error"]];
+  for (const [outcome, look, label] of outcomes) {
+    const badge = portal.pill(outcome);
+    assert.deepStrictEqual([badge.className, textOf(badge)], [`status ${look}`, label], outcome);
   }
+  assert.deepStrictEqual(
+    [portal.viewUrl({ id: 7, conversation_id: "c 1" }), portal.viewUrl({ id: 7, conversation_id: null })],
+    ["/staff/sessions/view/?id=c%201&q=7", "/staff/sessions/view/?run=7"],
+    "a question opens in its chat, or alone when it has none",
+  );
+
+  // ---- marking a question as reviewed ----
+  calls.length = 0;
+  reply = { ok: true, status: 200, body: {} };
+  await portal.review(7, true);
+  assert.deepStrictEqual([calls[0].url, calls[0].options.method, calls[0].options.body], ["/api/staff/executions/7/review", "POST", '{"reviewed":true}']);
+  assert.strictEqual(calls[0].options.headers["X-Admin-Key"], "the-key");
+  const lockedBefore = locked.length;
+  reply = { ok: false, status: 401, body: {} };
+  await portal.review(7, false);
+  assert.strictEqual(locked.length, lockedBefore + 1, "a refused key locks the page here too");
+
+  // ---- skeletons ----
+  const rows = portal.skeletonRows(3, 2);
+  same(rows.map((tr) => [tr.attrs["aria-hidden"], tr.children.length, tr.children[0].children[0].className]), [["true", 3, "skel"], ["true", 3, "skel"]]);
+  const waiting = portal.skeleton(2);
+  assert.deepStrictEqual([waiting.children[0].className, waiting.children[0].textContent, waiting.children.length], ["sr-only", "Loading…", 3], "a screen reader hears that it is loading");
 
   // ---- bars ----
   const list = portal.bars([{ name: "Half", share: 0.5, value: "5 · 50%", tone: "kb" }, { name: "Over", share: 2, value: "x" }, { name: "Under", share: -1, value: "y", tone: "web" }]);
@@ -87,42 +110,53 @@ const named = (node, tag) => node.children.filter((child) => child.tag === tag);
 
   // ---- the chart ----
   const days = [
-    { date: "2026-12-08", ok: 4, failed: 1 },
-    { date: "2026-12-09", ok: 0, failed: 0 },
-    { date: "2026-12-10", ok: 2, failed: 0 },
+    { date: "2026-12-08", ok: 4, unconfirmed: 1, failed: 1 },
+    { date: "2026-12-09", ok: 0, unconfirmed: 0, failed: 0 },
+    { date: "2026-12-10", ok: 2, unconfirmed: 0, failed: 0 },
   ];
-  const stacks = (box) => box.children[0].children.map((column) => column.children[0]);
+  const columns = (box) => box.children[1].children;
+  const stacks = (box) => columns(box).map((column) => column.children[0]);
   let box = portal.chart(days);
   assert.deepStrictEqual(stacks(box).map((stack) => stack.style.height), ["100%", "0%", "40%"], "the busiest day is as tall as the chart, the rest in proportion");
   assert.deepStrictEqual(stacks(box).map((stack) => stack.style.minHeight ?? null), ["2px", null, "2px"], "a quiet day still shows, an empty one does not");
-  assert.deepStrictEqual(stacks(box)[0].children.map((part) => [part.className, part.style.flexGrow]), [["seg fail", "1"], ["seg ok", "4"]], "failed on top of answered, sized by their counts");
-  assert.ok(box.children[0].children[0].title.includes("4 answered, 1 failed"), "each day says what it holds");
-  assert.match(box.children[0].attrs["aria-label"], /^Questions per day, .*Busiest day: .*5\.$/);
-  assert.strictEqual(box.children[1].attrs["aria-hidden"], "true", "the axis labels repeat what the chart says, so a screen reader skips them");
-  assert.strictEqual(box.children[1].children.length, 3);
-  box = portal.chart(days.map((day) => ({ ...day, ok: 0, failed: 0 })));
-  assert.match(box.children[0].attrs["aria-label"], /Nothing yet\.$/);
+  assert.deepStrictEqual(stacks(box)[0].children.map((part) => [part.className, part.style.flexGrow]), [["seg fail", "1"], ["seg unsure", "1"], ["seg ok", "3"]], "failed on top, then not confirmed, then confirmed");
+  assert.ok(columns(box)[0].title.includes("3 confirmed, 1 not confirmed, 1 failed"), "each day says what it holds");
+  assert.deepStrictEqual(box.children[0].children.map(textOf), ["5", "", "0"], "the scale shows the top value and zero (no half of an odd number)");
+  assert.match(box.children[1].attrs["aria-label"], /^Questions per day, .*Busiest day: .*5\.$/);
+  assert.strictEqual(box.children[2].attrs["aria-hidden"], "true", "the axis labels repeat what the chart says, so a screen reader skips them");
+  assert.strictEqual(box.children[2].children.length, 3);
+  assert.deepStrictEqual(columns(box).map((column) => column.tag), ["div", "div", "div"], "with no link, a day is not clickable");
+  box = portal.chart(days, { link: (date) => `/x?day=${date}` });
+  assert.deepStrictEqual(columns(box).map((column) => [column.tag, column.href ?? null]), [["a", "/x?day=2026-12-08"], ["div", null], ["a", "/x?day=2026-12-10"]], "only a day with questions opens");
+  box = portal.chart(days.map((day) => ({ ...day, ok: 0, unconfirmed: 0, failed: 0 })));
+  assert.match(box.children[1].attrs["aria-label"], /Nothing yet\.$/);
   assert.deepStrictEqual(stacks(box).map((stack) => stack.style.height), ["0%", "0%", "0%"], "an empty period draws no bars");
 
   // ---- a table row ----
-  const item = { id: 7, created_at: "2026-12-09T10:00:00+00:00", question: "How do I reset my password?", source_used: "web_search", status: "busy", latency_ms: 2500, tokens: 1234, user_id: "abcdef12-3456-4789-8abc-def012345678", web: true };
-  const open = () => new FakeElement("button");
+  const item = { id: 7, created_at: "2026-12-09T10:00:00+00:00", question: "How do I reset my password?", outcome: "busy", latency_ms: 2500, tokens: 1234, user_id: "abcdef12-3456-4789-8abc-def012345678", web: true };
+  const open = () => new FakeElement("a");
   const asked = [];
-  let tr = portal.row(item, { open, filterUser: (id) => asked.push(id) });
+  let tr = portal.row(item, { open, filterUser: (value) => asked.push(value) });
   const cells = named(tr, "td");
-  assert.strictEqual(cells.length, 6);
+  assert.strictEqual(cells.length, 5);
   const control = cells[1].children[0];
-  assert.deepStrictEqual([control.tag, control.children[0].className, control.children[0].textContent], ["button", "clamp", "How do I reset my password?"], "the question goes inside the control that opens the execution");
+  assert.deepStrictEqual([control.tag, control.children[0].className, control.children[0].textContent], ["a", "clamp", "How do I reset my password?"], "the question goes inside the link that opens it");
   const sub = cells[1].children[1];
   const [chip, web] = sub.children;
   assert.deepStrictEqual([chip.tag, chip.textContent, web.textContent], ["button", "user abcdef12", "web search on"]);
   chip.listeners.click();
-  same(asked, ["abcdef12-3456-4789-8abc-def012345678"], "the chip filters by the whole user id");
-  assert.deepStrictEqual([textOf(cells[2]), cells[3].children[0].className, textOf(cells[4]), textOf(cells[5]), cells[5].className], ["Web search", "status busy", "2.5 s", (1234).toLocaleString(), "mono-cell right"]);
+  same(asked, ["abcdef12-3456-4789-8abc-def012345678"], "without an email the chip filters by the whole user id");
+  assert.deepStrictEqual([cells[2].children[0].className, cells[2].children.length, textOf(cells[3]), textOf(cells[4]), cells[4].className], ["status busy", 1, "2.5 s", (1234).toLocaleString(), "mono-cell right"]);
+  tr = portal.row({ ...item, email: "a@example.com", reviewed: true }, { open, filterUser: (value) => asked.push(value) });
+  const emailed = named(tr, "td")[1].children[1].children[0];
+  assert.strictEqual(emailed.textContent, "a@example.com", "a person shows by email when it is known");
+  emailed.listeners.click();
+  assert.strictEqual(asked.at(-1), "a@example.com");
+  assert.strictEqual(textOf(named(tr, "td")[2].children[1]), "Reviewed");
   tr = portal.row({ ...item, user_id: null, web: false, tokens: null, latency_ms: null }, { open });
   assert.strictEqual(named(tr, "td")[1].children[1].children.length, 0, "no user and no web search: nothing under the question");
-  assert.deepStrictEqual([textOf(named(tr, "td")[4]), textOf(named(tr, "td")[5])], ["–", "–"], "what was not recorded shows as a dash");
-  assert.strictEqual(portal.row(item, { open }).children[1].children[1].children[0].tag, "span", "on the Overview the user id is text, not a button");
+  assert.deepStrictEqual([textOf(named(tr, "td")[3]), textOf(named(tr, "td")[4])], ["–", "–"], "what was not recorded shows as a dash");
+  assert.strictEqual(portal.row(item, { open }).children[1].children[1].children[0].tag, "span", "on the Overview the person is text, not a button");
 
   // ---- a person's chip ----
   const picked = [];

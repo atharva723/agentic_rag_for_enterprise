@@ -171,6 +171,39 @@ def test_a_refused_key_is_reported_by_its_kind_and_nothing_the_service_wrote_is_
     assert [u["file"] for u in report["uploads"]] == ["a.md"]
 
 
+# ---- one document's chunks --------------------------------------------------------------------------------------------------------
+
+
+def test_the_chunks_of_one_document_are_listed_in_order_with_their_heading(pinecone):
+    store.add_chunks(pieces("vpn.md", "first piece", "second piece", title="VPN guide") + pieces("vpn.md.bak", "other file"))
+    found = kb.chunks("vpn.md")
+    assert [(c["number"], c["label"], c["text"]) for c in found["chunks"]] == [(1, "VPN guide", "first piece"), (2, "VPN guide", "second piece")]
+    assert (found["source"], found["truncated"], found["problem"]) == ("vpn.md", False, None)
+    assert kb.chunks("nothing.md")["chunks"] == []
+
+
+def test_a_long_document_shows_its_first_chunks_and_says_it_was_cut(pinecone, monkeypatch):
+    monkeypatch.setattr(store, "CHUNKS_SHOWN", 2)
+    store.add_chunks(pieces("a.md", "1", "2", "3"))
+    found = kb.chunks("a.md")
+    assert ([c["text"] for c in found["chunks"]], found["truncated"]) == (["1", "2"], True)
+
+
+def test_chunks_that_cannot_be_read_are_a_plain_sentence(pinecone):
+    pinecone.describe_error = FakeApiError(401, f"Invalid key {SECRET}")
+    found = kb.chunks("a.md")
+    assert found["chunks"] == [] and "PINECONE_API_KEY" in found["problem"] and SECRET not in found["problem"]
+
+
+def test_the_chunk_route_needs_the_admin_key_and_only_reads(pinecone):
+    store.add_chunks(pieces("a.md", "1"))
+    pinecone.live.log.clear()
+    assert client.get("/api/staff/kb/documents?name=a.md").status_code == 401
+    assert client.get("/api/staff/kb/documents", headers=ADMIN).status_code == 422
+    assert client.get("/api/staff/kb/documents?name=a.md", headers=ADMIN).json()["chunks"][0]["text"] == "1"
+    assert pinecone.live.log == []
+
+
 # ---- the route --------------------------------------------------------------------------------------------------------------------
 
 

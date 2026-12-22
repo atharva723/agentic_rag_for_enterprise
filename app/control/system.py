@@ -209,6 +209,8 @@ def _supabase() -> dict:
         return _result("bad", "The chat tables can be read by someone who is not signed in. Run supabase/schema.sql again to switch row-level security on.", *notes)
     if project["chat_tables"] == "unknown":
         return _result("warn", "The project answers and sign-in is on, but the chat tables could not be checked.", *notes)
+    if project["sign_ups_open"]:
+        return _result("warn", "Sign-in works and the chat tables are in place, but anyone can create an account. If only your staff should use this, switch sign-ups off in the Supabase dashboard.", *notes)
     return _result("ok", "The project answers, sign-in is on and the chat tables are in place.", *notes)
 
 

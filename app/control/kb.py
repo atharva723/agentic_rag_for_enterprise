@@ -66,6 +66,24 @@ def _index(found: dict) -> dict:
     return {key: found[key] for key in ("index", "namespace", "ready", "dimension", "chunks", "protected")} | {"state": state}
 
 
+def _problem(exc: Exception) -> str:
+    """A plain sentence for the page. A refused key or no network: say what kind of failure, never what the service wrote."""
+    if isinstance(exc, store.IndexProblem):
+        return str(exc)  # our own plain sentence, never a key
+    log.warning("Reading the knowledge base failed: %s", type(exc).__name__)
+    log.debug("Reading the knowledge base, in full:", exc_info=exc)
+    return f"The knowledge base could not be read ({type(exc).__name__}). Check PINECONE_API_KEY and the internet connection."
+
+
+def chunks(name: str) -> dict:
+    """The pieces the assistant searches for one document: {"source", "chunks", "truncated", "problem"}."""
+    try:
+        pieces, truncated = store.document_chunks(name)
+    except Exception as exc:
+        return {"source": name, "chunks": [], "truncated": False, "problem": _problem(exc)}
+    return {"source": name, "chunks": pieces, "truncated": truncated, "problem": None}
+
+
 def report(now: datetime | None = None) -> dict:
     """{"index": the index's facts | None, "documents": [...] | None, "truncated": bool, "problem": a plain sentence | None, "uploads": [...],
     "problems": how many uploads failed lately}. A document is {"source", "title", "chunks", "updated_at", "last_upload"}: updated_at is
@@ -76,13 +94,8 @@ def report(now: datetime | None = None) -> dict:
     out = {"index": None, "documents": None, "truncated": False, "problem": None, "uploads": uploads(), "problems": _problems(now)}
     try:
         found = store.inventory()
-    except store.IndexProblem as exc:
-        out["problem"] = str(exc)  # our own plain sentence, never a key
-        return out
-    except Exception as exc:  # a refused key, no network: say what kind of failure, never what the service wrote
-        log.warning("Reading the knowledge base failed: %s", type(exc).__name__)
-        log.debug("Reading the knowledge base, in full:", exc_info=exc)
-        out["problem"] = f"The knowledge base could not be read ({type(exc).__name__}). Check PINECONE_API_KEY and the internet connection."
+    except Exception as exc:
+        out["problem"] = _problem(exc)
         return out
     latest, good = _history()
     documents = []

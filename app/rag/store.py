@@ -18,11 +18,12 @@ BATCH = 100  # chunks per upload request
 DELETE_BATCH = 1000  # ids per delete request (the most Pinecone takes)
 FETCH_BATCH = 100  # ids per fetch request, when the staff page asks what the files are called
 LIST_LIMIT = 20_000  # the most chunk ids read to list the files. A bigger namespace is cut there, and the page says so
+CHUNKS_SHOWN = 200  # the most chunks of one file the staff page shows
 
 
 class IndexProblem(RuntimeError):
-    """The index cannot be used and the reason is ours to explain: no key, a name that is not allowed, or no such index. Only status() and
-    inventory() raise it. The message is plain text and never holds a key."""
+    """The index cannot be used and the reason is ours to explain: no key, a name that is not allowed, or no such index. Only status(),
+    inventory() and document_chunks() raise it. The message is plain text and never holds a key."""
 
 
 # ---- embeddings -------------------------------------------------------------
@@ -218,6 +219,24 @@ def inventory() -> dict:
         counts = index.describe_index_stats().namespaces or {}
         documents, truncated = _documents(index, get_settings().pinecone_namespace)
     return {**_facts(name, info, counts), "documents": documents, "truncated": truncated}
+
+
+def document_chunks(source: str) -> tuple[list[dict], bool]:
+    """The pieces one file was split into, in order: [{"number", "label", "page", "text"}]. The second value is True when the file has more
+    than CHUNKS_SHOWN, and the list is cut. Only reads. A file that is not there has no pieces. Raises IndexProblem like inventory()."""
+    _, pc, info = _describe()
+    namespace = get_settings().pinecone_namespace
+    with pc.index(host=info.host) as index:
+        ids = sorted(_stored_ids(index, namespace, [source]))
+        found = {}
+        for start in range(0, min(len(ids), CHUNKS_SHOWN), FETCH_BATCH):
+            found.update(index.fetch(ids=ids[start : min(start + FETCH_BATCH, CHUNKS_SHOWN)], namespace=namespace).vectors)
+    pieces = []
+    for number, chunk_id in enumerate(ids[:CHUNKS_SHOWN], start=1):
+        meta = (found[chunk_id].metadata or {}) if chunk_id in found else {}
+        label = " > ".join(str(meta[key]) for key in ("title", "section", "subsection") if meta.get(key))
+        pieces.append({"number": number, "label": label, "page": meta.get("page"), "text": str(meta.get("text", ""))})
+    return pieces, len(ids) > CHUNKS_SHOWN
 
 
 # ---- read and write ---------------------------------------------------------

@@ -1,4 +1,4 @@
-// Checks the staff gate (ui/staff.js) by running the real file under Node: how a key is checked with the server, and which clicks on a
+// Checks the staff gate (ui/shared/staff.js) by running the real file under Node: how a key is checked with the server, and which clicks on a
 // staff link ask for the key. Run by tests/test_ui_staff.py. Exits with an error message when a check fails.
 const fs = require("fs");
 const path = require("path");
@@ -17,7 +17,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 const source = (name) => fs.readFileSync(path.join(__dirname, "..", "ui", name), "utf8");
-vm.runInContext(source("common.js") + "\n" + source("staff.js") + "\n;globalThis.api = { staff, adminKey };", sandbox);
+vm.runInContext(source("shared/common.js") + "\n" + source("shared/staff.js") + "\n;globalThis.api = { staff, adminKey };", sandbox);
 const { staff, adminKey } = sandbox.api;
 
 const plain = (x) => JSON.parse(JSON.stringify(x ?? null)); // objects made in the sandbox have their own Object.prototype
@@ -41,7 +41,7 @@ const serverSays = (status, body) => {
   sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
   same(await staff.check("any"), { ok: false, status: 0, body: {} }, "a failed fetch does not throw");
 
-  const link = { href: "http://localhost/kb.html" };
+  const link = { href: "http://localhost/staff/kb/" };
   const clickOn = (target, extra = {}) => ({ button: 0, defaultPrevented: false, target, prevented: false, preventDefault() { this.prevented = true; }, ...extra });
   const onStaffLink = { closest: (selector) => (selector === "a[data-staff]" ? link : null) };
   let asked = 0;

@@ -14,6 +14,7 @@ from app.api import limits
 from app.config import get_settings
 from app.rag import store
 from app.supabase import client as supabase_client
+from app.supabase import staff_reads
 
 DIM = 256
 
@@ -70,6 +71,8 @@ def audit_stays_on_this_machine(monkeypatch):
     themselves, against a fake Supabase."""
     monkeypatch.setattr(get_settings(), "audit_sync", False)
     monkeypatch.setattr(audit, "BACKGROUND", False)
+    monkeypatch.setattr(get_settings(), "supabase_secret_key", "")  # nor may one read real chats or emails (the Staff Portal does, with this key)
+    staff_reads.forget()
 
 
 def fake_embed(texts, *, query=False):

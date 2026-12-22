@@ -4,8 +4,8 @@ A call is made as one of two people:
 - nobody: only the publishable key. The database sees the "anon" role.
 - a signed-in user: the publishable key plus that user's login token. The database sees "authenticated" and that user's id,
   so the row-level security rules in supabase/schema.sql decide what the call can reach.
-The secret key skips those rules. Only two files pass it in: audit_store.py (the locked audit tables) and the check command. Nothing that
-serves a user does, and a test keeps it that way.
+The secret key skips those rules. Only three files pass it in: audit_store.py (the locked audit tables), staff_reads.py (read-only, for the
+Staff Portal behind the admin key) and the check command. Nothing that serves a user does, and a test keeps it that way.
 """
 import base64
 import json

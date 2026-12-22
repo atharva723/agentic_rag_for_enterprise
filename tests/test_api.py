@@ -16,7 +16,26 @@ from app.main import app
 
 client = TestClient(app)
 ADMIN = {"X-Admin-Key": "secret"}
-LOCAL_LINK = re.compile(r'(?:href|src)="(?!https?:|//|#|data:|mailto:)([^"#?]+)')  # a page, script, style or image next to the page
+UI = ROOT / "ui"
+LOCAL_LINK = re.compile(r'(?:href|src)="(?!https?:|//|#|data:|mailto:)([^"#?]+)')  # a page, script, style or image on this site
+STAFF = ("overview", "sessions", "kb", "evals", "health")  # the menu pages: each is ui/staff/<name>/ with an index.html and <name>.js
+CHAT_VIEW = "sessions/view"  # one chat in full: a page of its own, under Sessions in the menu
+STAFF_PAGES = {**{name: f"{name}.js" for name in STAFF}, CHAT_VIEW: "view.js"}  # each staff page and its own script
+FOLDERS = ("landing", "login", "chat", *(f"staff/{name}" for name in STAFF_PAGES))  # every page is a folder of ui/ with an index.html in it
+
+
+def address(folder: str) -> str:
+    """The web address of a page folder: the landing page is the front page."""
+    return "/" if folder == "landing" else f"/{folder}/"
+
+
+def page_html(folder: str) -> str:
+    return (UI / folder / "index.html").read_text(encoding="utf-8")
+
+
+def our_scripts() -> list:
+    """The scripts we wrote: the library in shared/vendor/ is not ours."""
+    return sorted(path for path in UI.rglob("*.js") if "vendor" not in path.parts)
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +50,7 @@ def test_health():
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
-def test_chat_page_is_served():
+def test_the_front_page_is_served_at_the_root():
     assert "<title>" in client.get("/").text
 
 
@@ -50,69 +69,108 @@ def test_admin_routes_are_off_when_no_key_is_set_and_say_so(monkeypatch):
 
 
 def test_the_page_files_are_served_and_always_rechecked_by_the_browser():
-    for path in ("/", "/app.js", "/style.css"):
+    for path in ("/", "/chat/", "/chat/chat.js", "/shared/base.css"):
         res = client.get(path)
         assert res.status_code == 200, path
         assert res.headers["cache-control"] == "no-cache", path  # an updated page must not run an old, cached script
 
 
 def test_every_page_is_served_and_every_file_the_pages_load_exists():
-    """The pages link to each other and load scripts, styles and images by relative path. One missing file breaks a page."""
-    pages = sorted((ROOT / "ui").glob("*.html"))
-    assert {p.name for p in pages} >= {"index.html", "chat.html", "login.html", "overview.html", "executions.html", "sessions.html", "failures.html", "kb.html", "evals.html", "health.html"}
-    for page in pages:
-        assert client.get(f"/{page.name}").status_code == 200, page.name
-        for target in LOCAL_LINK.findall(page.read_text(encoding="utf-8")):
-            assert client.get(f"/{target}").status_code == 200, f"{page.name} links to {target}"
+    """The pages link to each other and load scripts, styles and images by address from the root of the site. One missing file breaks a page,
+    and a link that is not from the root (a relative one) would break the day a page moves to another folder."""
+    assert sorted(path.parent.relative_to(UI).as_posix() for path in UI.rglob("index.html")) == sorted(FOLDERS)  # a new page must be added to the list above
+    for folder in FOLDERS:
+        assert client.get(address(folder)).status_code == 200, folder
+        for target in LOCAL_LINK.findall(page_html(folder)):
+            assert target.startswith("/"), f"{folder} links to {target}: use an address from the root"
+            assert client.get(target).status_code == 200, f"{folder} links to {target}"
 
 
-STAFF_PAGES = {
-    "overview.html": "overview.js",
-    "executions.html": "executions.js",
-    "sessions.html": "sessions.js",
-    "failures.html": "failures.js",
-    "kb.html": "kb.js",
-    "evals.html": "evals.js",
-    "health.html": "health.js",
-}  # each staff page and its own script
+def test_the_front_page_has_no_index_html_of_its_own_at_the_top_of_ui():
+    """"/" shows ui/landing/ (app/main.py), so no page file sits loose at the top of ui/: each one is in the folder of its page."""
+    assert not [path.name for path in UI.iterdir() if path.is_file() and path.suffix in {".html", ".js", ".css"}]
+
+
+def test_the_old_page_addresses_go_to_the_new_ones_and_keep_their_query():
+    """A bookmark, or a confirmation email sent before the pages went into folders, still lands on the right page. The query string is kept
+    (the browser keeps the part after #), so "executions.html?id=5" still opens execution 5."""
+    questions = "/staff/sessions/?show=questions"  # where Executions and Failures went
+    moved = {
+        "index.html": "/", "chat.html": "/chat/", "login.html": "/login/", "overview.html": "/staff/overview/", "sessions.html": "/staff/sessions/",
+        "kb.html": "/staff/kb/", "evals.html": "/staff/evals/", "health.html": "/staff/health/",
+        "executions.html": questions, "failures.html": questions, "staff/executions/": questions, "staff/failures/": questions, "staff/executions": questions,
+    }
+    for old, new in moved.items():
+        res = client.get(f"/{old}", follow_redirects=False)
+        assert res.status_code == 307 and res.headers["location"] == new, old
+        assert client.get(new).status_code == 200, new  # and the new address is a real page
+    for old, query, new in (
+        ("executions.html", "id=5", f"{questions}&id=5"),
+        ("login.html", "reason=expired", "/login/?reason=expired"),
+        ("staff/failures/", "kind=responses", f"{questions}&kind=responses"),
+    ):
+        assert client.get(f"/{old}?{query}", follow_redirects=False).headers["location"] == new
+    assert client.get("/style.css").status_code == 404  # only the pages moved: an old stylesheet address is not kept
+
+
+def test_the_old_addresses_carry_the_same_headers_as_the_pages():
+    res = client.get("/chat.html", follow_redirects=False)
+    assert res.headers["cache-control"] == "no-cache" and "content-security-policy" in res.headers
+
+
+def test_a_page_address_without_its_slash_goes_to_the_folder():
+    for folder in FOLDERS[1:]:
+        res = client.get(f"/{folder}", follow_redirects=False)
+        assert res.status_code in (301, 307) and res.headers["location"].endswith(address(folder)), folder
+
+
+STAFF_SHARED = ["/shared/common.js", "/shared/staff.js", "/staff/portal.js"]  # what every staff page loads before its own script
 
 
 def test_sign_in_pages_load_the_library_then_auth_then_their_own_script_and_staff_pages_do_not_load_auth():
     """auth.js needs the library, and a page script needs auth.js the moment it starts, so the order matters. The staff pages use the
     admin key: if they loaded auth.js, a wrong key (401) would send a staff member to the login page."""
-    for page, own in (("chat.html", ["staff.js", "app.js"]), ("login.html", ["login.js"])):
-        scripts = re.findall(r'<script src="([^"]+)"', (ROOT / "ui" / page).read_text(encoding="utf-8"))
-        assert scripts == ["vendor/supabase.js", "common.js", "auth.js", *own], page
-    for page in STAFF_PAGES:
-        assert "auth.js" not in (ROOT / "ui" / page).read_text(encoding="utf-8"), page
+    library = ["/shared/vendor/supabase.js", "/shared/common.js", "/shared/auth.js"]
+    for folder, own in (("chat", ["/shared/staff.js", "/chat/chat.js"]), ("login", ["/login/login.js"])):
+        scripts = re.findall(r'<script src="([^"]+)"', page_html(folder))
+        assert scripts == [*library, *own], folder
+    for name in STAFF_PAGES:
+        assert "auth.js" not in page_html(f"staff/{name}"), name
 
 
 def test_a_normal_user_is_asked_for_the_admin_key_before_any_staff_page_opens():
     """The staff pages start hidden behind a "Staff only" card, so typing an address shows nothing either. Every link to one on a page that
     loads staff.js carries data-staff, so a click asks for the key on the spot. (The landing page's footer link has no script: the page asks
     for the key itself.)"""
-    for page, own in STAFF_PAGES.items():
-        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
-        assert re.search(r'<body class="[^"]*\bgated\b', html), f"{page} must start hidden"
+    for name, own in STAFF_PAGES.items():
+        html = page_html(f"staff/{name}")
+        assert re.search(r'<body class="[^"]*\bgated\b', html), f"{name} must start hidden"
         scripts = re.findall(r'<script src="([^"]+)"', html)
-        assert scripts[:2] == ["common.js", "staff.js"] and scripts[-1] == own, page  # the page script asks staff.js the moment it starts
-        assert scripts == ["common.js", "staff.js", "portal.js", own], page  # the portal pages share portal.js
-    for page in ("chat.html", *STAFF_PAGES):
-        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
-        links = re.findall(r'<a\b[^>]*\bhref="(?:overview|executions|sessions|failures|kb|evals|health)\.html[^"]*"[^>]*>', html)
-        assert links and all("data-staff" in link for link in links), f"{page} has a link to a staff page that does not ask for the key"
-        assert '<script src="staff.js">' in html, page
+        assert scripts[:2] == STAFF_SHARED[:2] and scripts[-1] == f"/staff/{name}/{own}", name  # the page script asks staff.js the moment it starts
+        assert scripts == [*STAFF_SHARED, f"/staff/{name}/{own}"], name  # the portal pages share portal.js
+    for folder in ("chat", *(f"staff/{name}" for name in STAFF_PAGES)):
+        html = page_html(folder)
+        links = re.findall(r'<a\b[^>]*\bhref="/staff/[^"]*"[^>]*>', html)
+        assert links and all("data-staff" in link for link in links), f"{folder} has a link to a staff page that does not ask for the key"
+        assert '<script src="/shared/staff.js">' in html, folder
 
 
 def test_every_staff_page_has_the_same_menu_and_marks_only_itself():
     menus = {}
-    for page in STAFF_PAGES:
-        nav = re.search(r'<nav class="page-nav".*?</nav>', (ROOT / "ui" / page).read_text(encoding="utf-8"), re.S).group()
+    for name in STAFF_PAGES:
+        nav = re.search(r'<nav class="page-nav".*?</nav>', page_html(f"staff/{name}"), re.S).group()
         links = re.findall(r'<a href="([^"]+)"([^>]*)>([^<]+)</a>', nav)
-        menus[page] = [(href, label) for href, _, label in links]
-        assert [href for href, attrs, _ in links if 'aria-current="page"' in attrs] == [page], page
+        menus[name] = [(href, label) for href, _, label in links]
+        current = "sessions" if name == CHAT_VIEW else name
+        assert [href for href, attrs, _ in links if 'aria-current="page"' in attrs] == [f"/staff/{current}/"], name
     assert len({tuple(menu) for menu in menus.values()}) == 1
-    assert [label for _, label in menus["kb.html"]] == ["Chat Workspace", "Overview", "Executions", "Sessions", "Failures", "Knowledge Base", "Evaluation", "System Health"]
+    assert [label for _, label in menus["kb"]] == ["Overview", "Sessions", "Knowledge Base", "Evaluation", "Health"]
+    assert [href for href, _ in menus["kb"]] == [f"/staff/{name}/" for name in STAFF]  # the menu is in the order of the pages
+
+
+def test_the_picture_of_a_person_in_a_staff_header_does_not_navigate():
+    for name in STAFF_PAGES:
+        assert not re.search(r'<a\b[^>]*class="avatar"', page_html(f"staff/{name}")), name
 
 
 def test_every_element_a_staff_page_script_asks_for_is_on_that_page_and_the_key_is_typed_into_the_shared_box_only():
@@ -120,71 +178,91 @@ def test_every_element_a_staff_page_script_asks_for_is_on_that_page_and_the_key_
     separately, so this is where a renamed or removed element gets noticed. No staff page has an admin key field of its own: the
     key is typed into the box of staff.js only."""
     asks = re.compile(r'\$\("([\w-]+)"\)|\b(?:setBusy|isBusy)\("#([\w-]+)"')
-    for page, own in STAFF_PAGES.items():
-        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
+    for name, own in STAFF_PAGES.items():
+        html = page_html(f"staff/{name}")
         ids = set(re.findall(r'\bid="([^"]+)"', html))
-        for script in ("staff.js", own):
-            wanted = {by_id or by_selector for by_id, by_selector in asks.findall((ROOT / "ui" / script).read_text(encoding="utf-8"))}
-            assert wanted <= ids, f"{script} asks for {sorted(wanted - ids)}, which {page} does not have"
-        assert 'type="password"' not in html, page
+        for script in (UI / "shared" / "staff.js", UI / "staff" / name / own):
+            wanted = {by_id or by_selector for by_id, by_selector in asks.findall(script.read_text(encoding="utf-8"))}
+            assert wanted <= ids, f"{script.name} asks for {sorted(wanted - ids)}, which {name} does not have"
+        assert 'type="password"' not in html, name
 
 
 def test_every_staff_route_a_page_script_asks_for_exists_and_every_page_a_script_links_to_is_there():
     """The page scripts are checked in a browser, so a mistyped route or page name would only show as an empty page. A route that does not
     exist is a 404, and one that does is a 401 without the key (the key is checked before anything runs, so no service is touched)."""
     asked = set()
-    for script in STAFF_PAGES.values():
-        asked |= set(re.findall(r"portal\.get\(\s*[`\"']([a-z]+)", (ROOT / "ui" / script).read_text(encoding="utf-8")))
-    assert asked == {"overview", "executions", "sessions", "failures", "kb", "evals", "health"}  # every staff page asks for its own data
+    for name, own in STAFF_PAGES.items():
+        asked |= set(re.findall(r"portal\.get\(\s*[`\"']([a-z]+)", (UI / "staff" / name / own).read_text(encoding="utf-8")))
+    assert asked == {"overview", "health", "sessions", "executions", "failures", "users", "kb", "evals"}  # every page asks for its own data
     for route in sorted(asked):
         assert client.get(f"/api/staff/{route}").status_code == 401, route
-    for script in sorted((ROOT / "ui").glob("*.js")):
-        for page in re.findall(r"\b([a-z]+\.html)\b", script.read_text(encoding="utf-8")):
-            assert (ROOT / "ui" / page).exists(), f"{script.name} links to {page}, which is not there"
+    for script in our_scripts():
+        text = script.read_text(encoding="utf-8")
+        assert not re.search(r"\b[a-z]+\.html\b", text), f"{script.name} links to a page by its old address"
+        for folder in re.findall(r"""["'`]/((?:staff/[a-z]+|chat|login))/""", text):
+            assert (UI / folder / "index.html").exists(), f"{script.name} links to /{folder}/, which is not there"
 
 
 def test_a_table_row_that_looks_clickable_opens_when_clicked_anywhere_on_it():
     """A row with the `clickable` class shows a pointer over its whole width, so a click must open it anywhere, not only on the button inside it
     (the button is for the keyboard). The Evaluation rows once opened from the button alone."""
-    for script in sorted((ROOT / "ui").glob("*.js")):
+    for script in our_scripts():
         text = script.read_text(encoding="utf-8")
         if 'classList.add("clickable")' in text or 'className: "clickable"' in text:
             assert 'tr.addEventListener("click"' in text, script.name
 
 
 def test_the_filter_menus_of_the_list_pages_only_offer_what_the_server_accepts():
-    """A menu value the server refuses would leave the list empty with an error. The empty choice means "no filter": the page leaves that
-    parameter out. These routes only read the audit file."""
-    menus = {
-        "executions.html": ("executions", {"f-days": "days", "f-status": "status", "f-source": "source"}),
-        "sessions.html": ("sessions", {"f-days": "days"}),
-        "failures.html": ("failures", {"f-days": "days", "f-kind": "kind"}),
-    }
-    for page, (route, params) in menus.items():
-        html = (ROOT / "ui" / page).read_text(encoding="utf-8")
-        for select, param in params.items():
-            menu = re.search(rf'<select[^>]*id="{select}".*?</select>', html, re.S).group()
-            values = [value for value in re.findall(r'<option value="([^"]*)"', menu) if value]
-            assert values, f"{page} {select}"
-            for value in values:
-                assert client.get(f"/api/staff/{route}", params={param: value}, headers=ADMIN).status_code == 200, f"{page}: {select}={value}"
-    for source in [*(ROOT / "ui").glob("*.html"), *(ROOT / "ui").glob("*.js")]:  # a link that opens the Failures page with a kind chosen
-        for kind in re.findall(r"failures\.html\?kind=(\w+)", source.read_text(encoding="utf-8")):
-            assert client.get("/api/staff/failures", params={"kind": kind}, headers=ADMIN).status_code == 200, f"{source.name}: kind={kind}"
+    """A menu value or outcome button the server refuses would leave the list empty with an error. The empty choice means "no filter": the page
+    leaves that parameter out. These routes only read the audit file."""
+    html = page_html("staff/sessions")
+    menu = re.search(r'<select[^>]*id="f-days".*?</select>', html, re.S).group()
+    days = [value for value in re.findall(r'<option value="([^"]*)"', menu) if value != "custom"]  # "custom" sends dates instead
+    outcomes = [value for value in re.findall(r'data-outcome="([^"]*)"', html) if value]
+    assert days and outcomes
+    for route in ("sessions", "executions", "failures"):
+        for value in days:
+            assert client.get(f"/api/staff/{route}", params={"days": value}, headers=ADMIN).status_code == 200, f"{route}: days={value}"
+    for route in ("sessions", "executions"):
+        for value in outcomes:
+            assert client.get(f"/api/staff/{route}", params={"outcome": value}, headers=ADMIN).status_code == 200, f"{route}: outcome={value}"
+    script = (UI / "staff" / "sessions" / "sessions.js").read_text(encoding="utf-8")
+    kinds = re.search(r"const FAILURE_KINDS = \{(.*?)\};", script).group(1)
+    for outcome, kind in re.findall(r'(\w+): "(\w*)"', kinds):
+        assert outcome in outcomes + ["problem"], outcome
+        params = {"kind": kind} if kind else {}
+        assert client.get("/api/staff/failures", params=params, headers=ADMIN).status_code == 200, f"kind={kind}"
+    for source in [*UI.rglob("index.html"), *our_scripts()]:  # a link that opens the Sessions page with an outcome chosen
+        for outcome in re.findall(r"outcome(?:=|: \")(\w+)", source.read_text(encoding="utf-8")):
+            assert outcome in outcomes, f"{source.name}: outcome={outcome}"
 
 
 def test_no_page_loads_two_scripts_that_declare_the_same_name():
     """The scripts of one page share one global space. A second `function send` silently replaces the first (the Knowledge Base script had one), so a helper
     added to common.js could break a page that still looked fine."""
     top_level = re.compile(r"^(?:async\s+)?function\*?\s+(\w+)|^(?:const|let|var|class)\s+(\w+)", re.MULTILINE)
-    for page in sorted((ROOT / "ui").glob("*.html")):
+    for folder in FOLDERS:
         declared = {}
-        for src in re.findall(r'<script src="([^"]+)"', page.read_text(encoding="utf-8")):
-            if src.startswith("vendor/"):
+        for src in re.findall(r'<script src="([^"]+)"', page_html(folder)):
+            if "/vendor/" in src:
                 continue
-            for fn, var in top_level.findall((ROOT / "ui" / src).read_text(encoding="utf-8")):
+            for fn, var in top_level.findall((UI / src.lstrip("/")).read_text(encoding="utf-8")):
                 declared.setdefault(fn or var, []).append(src)
-        assert not {name: files for name, files in declared.items() if len(files) > 1}, page.name
+        assert not {name: files for name, files in declared.items() if len(files) > 1}, folder
+
+
+def test_every_page_loads_the_stylesheets_of_its_area_and_its_own():
+    """base.css first, then the area's file, then the page's own file when it has one: the same order the rules had in the one big file they came from,
+    so a page-only rule that overrides a shared one still wins. Nothing else is loaded, and nothing is loaded twice."""
+    expected = {"landing": ["/landing/landing.css"], "login": ["/shared/base.css", "/login/login.css"], "chat": ["/shared/base.css", "/chat/chat.css"]}
+    for name, script in STAFF_PAGES.items():
+        css = script.replace(".js", ".css")
+        own = [f"/staff/{name}/{css}"] if (UI / "staff" / name / css).exists() else []
+        expected[f"staff/{name}"] = ["/shared/base.css", "/staff/staff.css", *own]
+    for folder in FOLDERS:
+        sheets = re.findall(r'<link rel="stylesheet" href="(/[^"]+)"', page_html(folder))
+        assert sheets == expected[folder], folder
+    assert {path.relative_to(UI).as_posix() for path in UI.rglob("*.css")} == {sheet.lstrip("/") for sheets in expected.values() for sheet in sheets}  # no stylesheet is left unused
 
 
 def policy_of(response):
@@ -194,7 +272,7 @@ def policy_of(response):
 
 
 def test_every_page_file_carries_the_security_headers_and_a_strict_content_security_policy():
-    for path in ("/", "/chat.html", "/login.html", "/app.js", "/style.css"):
+    for path in ("/", "/chat/", "/login/", "/chat/chat.js", "/shared/base.css"):
         res = client.get(path)
         policy = policy_of(res)
         assert policy["default-src"] == "'self'" and policy["script-src"] == "'self'", path  # no inline script, no eval, no other site
@@ -214,7 +292,7 @@ def test_the_policy_lets_the_sign_in_talk_to_the_supabase_project_and_nothing_el
         ("javascript:alert(1)", "'self'"),
     ):
         monkeypatch.setattr(settings, "supabase_url", configured)
-        assert policy_of(client.get("/login.html"))["connect-src"] == expected, configured
+        assert policy_of(client.get("/login/"))["connect-src"] == expected, configured
 
 
 def test_the_page_policy_does_not_break_the_api_docs():
@@ -226,14 +304,14 @@ def test_the_pages_obey_their_own_content_security_policy():
     """The policy lets a page run only scripts from its own files and load only its own files and Google Fonts. These checks fail when a
     page or script would break under it, so a change that the browser would block is found here and not by a person."""
     allowed_hosts = {"fonts.googleapis.com", "fonts.gstatic.com"}
-    for page in sorted((ROOT / "ui").glob("*.html")):
-        html = page.read_text(encoding="utf-8")
-        assert not re.search(r"<script(?![^>]*\ssrc=)", html), f"{page.name} has an inline script"
-        assert not re.search(r"\son[a-z]+\s*=", html, re.I), f"{page.name} has an inline event handler"
-        assert "<style" not in html and "javascript:" not in html, f"{page.name} has a <style> block or a javascript: link"
+    for folder in FOLDERS:
+        html = page_html(folder)
+        assert not re.search(r"<script(?![^>]*\ssrc=)", html), f"{folder} has an inline script"
+        assert not re.search(r"\son[a-z]+\s*=", html, re.I), f"{folder} has an inline event handler"
+        assert "<style" not in html and "javascript:" not in html, f"{folder} has a <style> block or a javascript: link"
         for url in re.findall(r'<(?:link|script|img)\b[^>]*\b(?:src|href)="(https?://[^"]+)"', html):
-            assert urlsplit(url).netloc in allowed_hosts, f"{page.name} loads {url}, which the policy does not allow"
-    for script in sorted((ROOT / "ui").glob("*.js")):  # our own scripts. The library in vendor/ is not ours
+            assert urlsplit(url).netloc in allowed_hosts, f"{folder} loads {url}, which the policy does not allow"
+    for script in our_scripts():  # our own scripts. The library in shared/vendor/ is not ours
         found = re.search(r"\.(?:inner|outer)HTML\b|insertAdjacentHTML|document\.write|\beval\(|new Function\(", script.read_text(encoding="utf-8"))
         assert not found, f"{script.name} uses {found.group()}: text from answers and the web must only go in with textContent"
 

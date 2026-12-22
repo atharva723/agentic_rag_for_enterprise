@@ -1,4 +1,4 @@
-"""The staff gate (ui/staff.js) runs in a browser, so these checks run the same file under Node.js.
+"""The staff gate (ui/shared/staff.js) runs in a browser, so these checks run the same file under Node.js.
 They are skipped when Node.js is not installed. The server side of the admin key is tested in test_api.py."""
 import shutil
 import subprocess

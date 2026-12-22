@@ -241,7 +241,10 @@ def test_a_damaged_record_means_not_recorded_and_never_breaks_the_page(stored):
 def test_a_listed_failure_has_exactly_the_fields_the_page_uses_and_a_long_question_is_cut():
     not_confirmed("x" * 1000)
     (item,) = failures.failures(30, now=NOW)["items"]
-    assert set(item) == {"id", "created_at", "question", "source_used", "status", "latency_ms", "tokens", "user_id", "web", "kind", "error", "step", "web_searched", "rewrites"}
+    assert set(item) == {
+        "id", "created_at", "question", "source_used", "status", "outcome", "latency_ms", "tokens", "user_id", "conversation_id", "web", "reviewed",
+        "kind", "error", "step", "web_searched", "rewrites",
+    }  # fmt: skip
     assert item["question"] == "x" * 300 + "…" and item["source_used"] == "fallback" and item["status"] == "ok"  # a failed retrieval WAS answered
 
 
@@ -292,7 +295,7 @@ def test_the_route_serves_the_report():
 
 @pytest.mark.parametrize(
     "query",
-    ["days=0", "days=3651", "days=x", "tz=841", "tz=-721", "limit=0", "limit=101", "before=0", "kind=bogus", "kind=unconfirmed", f"user={'x' * 65}"],
+    ["days=0", "days=3651", "days=x", "tz=841", "tz=-721", "limit=0", "limit=101", "before=0", "kind=bogus", "kind=unconfirmed", f"user={'x' * 101}"],
 )  # fmt: skip
 def test_bad_input_is_refused_before_anything_is_read(query, audit_file):
     assert client.get(f"/api/staff/failures?{query}", headers=ADMIN).status_code == 422

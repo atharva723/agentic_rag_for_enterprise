@@ -1,4 +1,4 @@
-"""The staff portal helpers (ui/portal.js) run in a browser, so these checks run the same file under Node.js, with a small stand-in for the
+"""The staff portal helpers (ui/staff/portal.js) run in a browser, so these checks run the same file under Node.js, with a small stand-in for the
 page's elements. They are skipped when Node.js is not installed. The server side of the portal is tested in test_control.py."""
 import shutil
 import subprocess

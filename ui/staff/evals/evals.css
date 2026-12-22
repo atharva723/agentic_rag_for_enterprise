@@ -1,0 +1,44 @@
+/* The evals page only. */
+
+.hbars.scores .hbar { grid-template-columns: minmax(80px, 112px) minmax(0, 1fr) 64px; }
+/* The Evaluation page: the run panel, the numbers, the trends and the questions of a run */
+.panel.run-panel { display: flex; flex-direction: column; gap: 10px; } /* hidden parts (the progress, the note) leave no gap */
+.panel.run-panel > * { margin: 0; }
+.panel.run-panel > h2 { margin-bottom: -6px; }
+.run-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.run-row select.field { max-width: 100%; }
+.run-progress { display: flex; flex-direction: column; gap: 8px; }
+.run-progress[hidden] { display: none; } /* display: flex would otherwise win over the hidden attribute */
+.run-progress .muted-line { margin: 0; }
+.group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; margin-top: 8px; }
+.group-head .section-title, .group-head .muted-line { margin: 0; }
+.no-run { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 20px; border: 1px dashed var(--ink-20); border-radius: 6px; background: var(--surface-low); }
+.no-run strong { font: 700 15px var(--font-head); }
+.history-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.delta { font: 500 11px var(--font-mono); }
+.delta.good { color: var(--secondary); }
+.delta.bad { color: var(--error); }
+.delta.flat { color: var(--outline); }
+.trends { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.trend-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--ink-15); border-radius: 4px; background: var(--surface-low); min-width: 0; }
+.trend-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.trend-head .label { font: 500 11px var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--on-variant); }
+.trend-head .value { font: 700 20px var(--font-head); letter-spacing: -0.01em; }
+.trend-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; font: 400 11px var(--font-mono); color: var(--outline); }
+table.evals { min-width: 880px; }
+table.evals td { vertical-align: top; }
+table.evals td.right, table.evals .status { white-space: nowrap; }
+.tag { padding: 1px 6px; border: 1px solid var(--ink-15); border-radius: 9999px; font: 500 10px var(--font-mono); color: var(--on-variant); white-space: nowrap; }
+.clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font: 600 13px/1.4 var(--font-head); }
+table.evals-cases { min-width: 820px; }
+table.evals-cases td { vertical-align: top; }
+table.evals-cases .q-cell { width: 36%; min-width: 240px; }
+table.evals-cases tr.look td:first-child { box-shadow: inset 3px 0 0 var(--error); } /* a question to look at */
+table.evals-cases .miss { color: var(--error); }
+table.evals-cases .hit { color: var(--secondary); }
+table.evals-cases .files div { overflow-wrap: anywhere; }
+details.answer .answer-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border-left: 3px solid var(--primary-container); background: var(--surface-low); }
+
+@media (max-width: 767px) {
+  .trends { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}

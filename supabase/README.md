@@ -22,7 +22,7 @@ Email confirmation is on in a new project: a person who creates an account must 
 
 1. **Site URL and Redirect URLs** (Authentication > URL Configuration).
    - Site URL: `http://127.0.0.1:8000`. A new project says `http://localhost:3000`, where nothing runs.
-   - Redirect URLs: add `http://127.0.0.1:8000/**` and `http://localhost:8000/**` (use your own port if it is not 8000). The confirmation link opens `login.html` on the address the person used to sign up, and Supabase only sends people to addresses on this list.
+   - Redirect URLs: add `http://127.0.0.1:8000/**` and `http://localhost:8000/**` (use your own port if it is not 8000). The confirmation link opens the login page (`/login/`) on the address the person used to sign up, and Supabase only sends people to addresses on this list.
 2. **Your own email service.** Supabase's built-in sender is only for testing: it mails nobody outside your Supabase team ("Email address not authorized"), at about 2 emails an hour. With Mailjet (free plan):
    1. In Mailjet: Account Settings > Senders & Domains > Add a domain or sender address > Add a sender address. Mailjet sends a link to that address: open it to confirm. This address is the "From" of every email.
    2. In Mailjet: Account Settings > API Key Management. Copy the API Key and the Secret Key. Use these, not your Mailjet login password.
@@ -37,7 +37,7 @@ The checks and the tests never send an email: `--full` makes its test users thro
 
 ## How the server knows who you are
 
-1. The login page (`ui/login.html`) signs the user in with Supabase, through the official library kept in `ui/vendor/`, and gets a login token. It lasts about an hour, and the library renews it by itself. `ui/auth.js` is the only file in the browser that talks to Supabase Auth. If a person follows the link in a confirmation email, the login page reads the token from the link and opens the chat.
+1. The login page (`ui/login/`) signs the user in with Supabase, through the official library kept in `ui/shared/vendor/`, and gets a login token. It lasts about an hour, and the library renews it by itself. `ui/shared/auth.js` is the only file in the browser that talks to Supabase Auth. If a person follows the link in a confirmation email, the login page reads the token from the link and opens the chat.
 2. The page sends it with every request: `Authorization: Bearer <login token>`.
 3. Our server checks it itself, with Supabase's public keys, without calling Supabase. The checks are the signature, that it was issued by our project, that it is for a signed-in user, and that it has not expired. A forged or damaged token gets 401.
 4. A route that needs a sign-in adds `user: User = Depends(current_user)` (see `app/api/account.py`). `GET /api/me` is the simplest one: it returns the user's id and email.
@@ -72,7 +72,7 @@ Good to know:
 - Every chat and message has an owner (`user_id`). The database fills it in from the login token, so nobody can set it to someone else.
 - Row-level security (RLS) is on for both tables. A signed-in user can read and change only their own rows. Someone who is not signed in gets no access at all.
 - A saved message is never edited or deleted on its own. Deleting a chat deletes its messages, and deleting a user deletes their chats.
-- The publishable key is safe to show in a browser, because these rules live in the database and not in our server. The secret key skips them, so it never leaves the server. Two files read it: `app/supabase/audit_store.py`, for the audit tables below, and the check command. Neither uses it for a user's chats.
+- The publishable key is safe to show in a browser, because these rules live in the database and not in our server. The secret key skips them, so it never leaves the server. Three files read it: `app/supabase/audit_store.py`, for the audit tables below; `app/supabase/staff_reads.py`, which only reads saved messages and account emails for the Staff Portal (behind the admin key, so **the admin key opens every person's chats**); and the check command.
 - A signed-in user can call the database directly with their own token, so they can write their own messages in any words they like. They can never reach anyone else's.
 
 ## The audit trail
@@ -82,7 +82,7 @@ The audit tables work the other way round from the chat tables. Nobody owns a ro
 - `query_audit` has one row per question: the question as typed, who asked and in which chat, the decision path, the result (`ok`, `busy` when the AI service said no, or `error`), how long it took, the tokens each model used, the router's decision, the time of each step, the evidence the grader saw, the sources cited, and whether the Web search button was on. It never holds the answer. `ingest_log` has one row per document upload attempt and per document deleted from the knowledge base. Its `status` is `ok`, `rejected` (refused before it was read: type or size), `failed` or `deleted`, with the reason when it failed.
 - Row-level security is on and there is no policy. The publishable key and every signed-in user are refused, even for their own questions. The server uses the secret key, and `audit_schema.sql` gives that role only select, insert and delete. Nothing can update a record, so the trail is add-only. Old records are deleted when they pass `AUDIT_RETENTION_DAYS`.
 - A record is saved to `data/audit.db` first and copied here in the background (`app/audit.py`). Each record has its own id, so copying it twice never doubles it. If Supabase cannot be reached, records wait in the local file. Free projects pause after a week without use: open the dashboard to wake it, and the waiting records are copied by themselves.
-- `AUDIT_SYNC=False` in `.env` switches the copy off, and then nothing uses the secret key at run time.
+- `AUDIT_SYNC=False` in `.env` switches the copy off. The secret key is then used at run time only by the Staff Portal's reads of answers and emails.
 
 ## The evaluation runs
 

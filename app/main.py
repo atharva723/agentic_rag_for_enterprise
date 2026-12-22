@@ -1,10 +1,11 @@
-"""Starts the web app: the API under /api and the chat page at /."""
+"""Starts the web app: the API under /api and the pages at /. Each page has a folder in ui/ (see ui/README.md)."""
 import asyncio
 import logging
 import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import audit
@@ -47,12 +48,27 @@ async def lifespan(_app: FastAPI):
     await asyncio.to_thread(audit.stop_sync)  # and the last audit records are copied to Supabase, so nothing waits for the next start
 
 
+MOVED = {  # where each page was before: a bookmark, or an old confirmation email, still lands on the right page. The query string is kept
+    "index.html": "/", "chat.html": "/chat/", "login.html": "/login/",
+    "overview.html": "/staff/overview/", "sessions.html": "/staff/sessions/", "kb.html": "/staff/kb/", "evals.html": "/staff/evals/", "health.html": "/staff/health/",
+    # Executions and Failures became the Questions view of Sessions, which also reads their old ?id= and ?kind=
+    "executions.html": "/staff/sessions/?show=questions", "failures.html": "/staff/sessions/?show=questions",
+    "staff/executions": "/staff/sessions/?show=questions", "staff/failures": "/staff/sessions/?show=questions",
+}
+
+
 class PageFiles(StaticFiles):
-    """Serves the pages. "no-cache" makes the browser check for a newer file each time (cheap when nothing changed), so an update
-    shows up at once instead of a new page running an old script. Every file also carries the security headers (app/headers.py)."""
+    """Serves the pages. The front page is ui/landing/, at "/". An old page address (MOVED) goes to the new one, with its query string (the fragment
+    is kept by the browser). "no-cache" makes the browser check for a newer file each time (cheap when nothing changed), so an update shows up at
+    once instead of a new page running an old script. Every file also carries the security headers (app/headers.py)."""
 
     async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
+        old = path.replace("\\", "/")  # the path arrives in the operating system's own form, without a closing slash
+        if old in MOVED:
+            query, target = scope.get("query_string", b"").decode("latin-1"), MOVED[old]
+            response = RedirectResponse(f"{target}{'&' if '?' in target else '?'}{query}" if query else target, status_code=307)
+        else:
+            response = await super().get_response("landing" if path == "." else path, scope)
         response.headers["Cache-Control"] = "no-cache"
         response.headers.update(page_headers(get_settings().supabase_url))
         return response

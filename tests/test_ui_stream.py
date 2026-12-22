@@ -1,4 +1,4 @@
-"""The page's code for a live reply (ui/common.js) runs in a browser, so these checks run the same file under Node.js.
+"""The page's code for a live reply (ui/shared/common.js) runs in a browser, so these checks run the same file under Node.js.
 They are skipped when Node.js is not installed. The server side of the same feature is tested in test_streaming.py."""
 import shutil
 import subprocess

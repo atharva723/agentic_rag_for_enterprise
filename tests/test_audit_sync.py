@@ -359,11 +359,15 @@ def test_stopping_with_no_worker_does_nothing(remote):
 # ---- the secret key ---------------------------------------------------------------------------------------------------------
 
 
-def test_the_secret_key_is_read_by_two_files_only_and_never_by_a_page():
-    """It skips the database's privacy rules. config.py declares it, audit_store.py uses it for the locked audit tables, and check.py for the
-    test users. Anything else reading it would be a new way for it to leak, so this fails until that is a deliberate decision."""
+def test_the_secret_key_is_read_by_three_files_only_and_never_by_a_page():
+    """It skips the database's privacy rules. config.py declares it, audit_store.py uses it for the locked audit tables, staff_reads.py reads
+    answers and emails for the Staff Portal, and check.py makes the test users. Anything else reading it would be a new way for it to leak, so
+    this fails until that is a deliberate decision."""
     users = {path.relative_to(ROOT).as_posix() for path in (ROOT / "app").rglob("*.py") if "supabase_secret_key" in path.read_text(encoding="utf-8")}
-    assert users == {"app/config.py", "app/supabase/audit_store.py", "app/supabase/check.py"}
-    for page in (ROOT / "ui").glob("*.*"):
-        if page.suffix in {".html", ".js", ".css"} and page.parent == ROOT / "ui":
+    assert users == {"app/config.py", "app/supabase/audit_store.py", "app/supabase/check.py", "app/supabase/staff_reads.py"}
+    reads = (ROOT / "app" / "supabase" / "staff_reads.py").read_text(encoding="utf-8")
+    assert '"GET"' in reads and not any(f'"{method}"' in reads for method in ("POST", "PATCH", "PUT", "DELETE"))  # staff only ever read
+    for page in (ROOT / "ui").rglob("*.*"):
+        if page.suffix in {".html", ".js", ".css"} and "vendor" not in page.parts:
             assert "SECRET_KEY" not in page.read_text(encoding="utf-8"), page.name
+    assert len([page for page in (ROOT / "ui").rglob("*.html")]) >= 9  # the search above really does reach the pages in their folders

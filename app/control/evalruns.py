@@ -2,13 +2,14 @@
 
 Where the runs come from. The tool saves every run as a file in data/evals/ and copies it to the Supabase table eval_runs (supabase/eval_schema.sql).
 When copying is on and the table works, the page lists the table's runs, plus any run that is only on this computer (a copy that failed), each one
-marked. When the table cannot be used, it lists the files and says why. Everything here only reads, except start().
+marked. When the table cannot be used, it lists the files and says why. Everything here only reads, except start() and sync().
 
 How a run starts. The button calls start(), which runs `python -m evals` as a process of its own. An evaluation takes minutes, spends the free Groq
 tokens and loads its own copy of the search model, so it must not live inside the web server. Nothing in app/ imports the evaluation tool: the layout
 of a run (evals/results.py) and of the status file (evals/status.py) is all the two share, and a test keeps it that way.
 """
 import json
+import logging
 import os
 import re
 import subprocess
@@ -19,8 +20,11 @@ from datetime import datetime, timedelta, timezone
 from app.config import ROOT, get_settings
 from app.supabase import audit_store
 
+log = logging.getLogger(__name__)
+
 LIST_LIMIT = 60  # runs the page lists
 LOCAL_LIMIT = 300  # saved files read at most, newest first
+SYNC_TIMEOUT = 90  # seconds the "Sync now" button may take
 ID = r"(?:retrieval|agent)-\d{8}T\d{6}Z(?:-\d+)?"  # a run's id: its file name without .json (evals/results.py)
 KINDS = ("retrieval", "agent")
 SUMMARY = "id,kind,started_at,seconds,note,config,scores,stopped,not_run"  # the table's columns without the questions, which are the heavy part
@@ -105,17 +109,18 @@ def _table() -> list[tuple[str, dict]]:
 def _unreadable(exc: audit_store.AuditStoreError) -> str:
     if exc.table_missing:
         return (
-            "The Supabase table eval_runs does not exist yet, so these are the runs saved on this computer. "
+            "The history table (eval_runs) does not exist in Supabase yet, so these are the runs saved on this computer. "
             "Run supabase/eval_schema.sql once in the Supabase SQL editor to keep the history there too."
         )
     return f"Supabase could not be read ({exc}), so these are the runs saved on this computer."
 
 
 def runs() -> dict:
-    """The page's list: {"source": "supabase" | "local", "notice", "items", "status"}, newest first. It never raises.
+    """The page's list: {"source": "supabase" | "local", "notice", "unsynced", "items", "status"}, newest first. It never raises.
 
     source is "supabase" when the table could be read. Its list is the table's runs plus the ones that are only on this computer (their `synced`
-    is False), so a run whose copy failed is still seen. It is "local" when the table is off or cannot be read, and the notice says why."""
+    is False, and `unsynced` counts them), so a run whose copy failed is still seen. It is "local" when the table is off or cannot be read, and the
+    notice says why."""
     saved, table, notice = _saved(), None, None
     if audit_store.enabled():
         try:
@@ -123,18 +128,28 @@ def runs() -> dict:
         except audit_store.AuditStoreError as exc:
             notice = _unreadable(exc)
     if table is None:
-        return {"source": "local", "notice": notice, "items": [_summary(i, r, None) for i, r in saved[:LIST_LIMIT]], "status": status()}
+        return {"source": "local", "notice": notice, "unsynced": 0, "items": [_summary(i, r, None) for i, r in saved[:LIST_LIMIT]], "status": status()}
     have = {run_id for run_id, _ in table}
     oldest = min(_when(run) for _, run in table) if len(table) >= LIST_LIMIT else None  # a full page: older runs are further back in the table, not missing from it
     only_here = [(i, r) for i, r in saved if i not in have and (oldest is None or _when(r) > oldest)]
     both = sorted([(i, r, True) for i, r in table] + [(i, r, False) for i, r in only_here], key=lambda entry: _when(entry[1]), reverse=True)
     if only_here:
-        many = len(only_here) != 1
-        notice = (
-            f"{len(only_here)} saved run{'s are' if many else ' is'} only on this computer, not in the Supabase table yet. "
-            f"`python -m evals --sync` copies {'them' if many else 'it'}."
-        )
-    return {"source": "supabase", "notice": notice, "items": [_summary(i, r, synced) for i, r, synced in both[:LIST_LIMIT]], "status": status()}
+        notice = f"{len(only_here)} saved run{'s are' if len(only_here) != 1 else ' is'} only on this computer, not in the history in Supabase yet."
+    return {"source": "supabase", "notice": notice, "unsynced": len(only_here), "items": [_summary(i, r, synced) for i, r, synced in both[:LIST_LIMIT]], "status": status()}
+
+
+def tokens_since(moment: datetime) -> dict[str, int]:
+    """{model: tokens} that the saved evaluation runs started since `moment` used."""
+    spent: dict[str, int] = {}
+    for _, run in _saved():
+        scores = run.get("scores")
+        used = scores.get("tokens") if isinstance(scores, dict) else None
+        if not isinstance(used, dict) or _when(run).tzinfo is None or _when(run) < moment:
+            continue
+        for model, tokens in used.items():
+            if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0:
+                spent[str(model)] = spent.get(str(model), 0) + tokens
+    return spent
 
 
 def run(run_id: str) -> dict | None:
@@ -242,12 +257,43 @@ def status() -> dict:
     return _shape("idle")
 
 
+def _installed() -> None:
+    if not (ROOT / "evals" / "__main__.py").is_file():
+        raise EvalError(503, "The evaluation tool (the evals/ folder) is not installed with this server.")
+
+
+def _environment() -> dict:
+    return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+
+
+def sync() -> dict:
+    """Copy the runs saved on this computer to the Supabase table, as `python -m evals --sync` does: {"ok", "message"}. Raises EvalError."""
+    _installed()
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "evals", "--sync"],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=SYNC_TIMEOUT,
+            env=_environment(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise EvalError(504, "Copying took too long and was stopped. Try again in a moment.") from exc
+    except OSError as exc:
+        raise EvalError(500, f"The copy could not be started ({type(exc).__name__}).") from exc
+    said = " ".join(line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip())
+    if done.returncode and not said:
+        log.warning("python -m evals --sync failed: %s", done.stderr.decode("utf-8", "replace")[-500:])
+    return {"ok": done.returncode == 0, "message": said[-300:] or ("Copied." if done.returncode == 0 else "Copying failed. See the server log.")}
+
+
 def start(level: str) -> dict:
     """Start the evaluation tool as its own process and return the status. Raises EvalError: 503 when the tool is not installed with this server,
     409 when a run is going already (every run spends tokens, so only one goes at a time), 500 when the process could not be started."""
     global _child, _launched
-    if not (ROOT / "evals" / "__main__.py").is_file():
-        raise EvalError(503, "The evaluation tool (the evals/ folder) is not installed with this server.")
+    _installed()
     with _starting:
         if status()["state"] == "running":
             raise EvalError(409, "An evaluation is already running. Wait for it to finish.")
@@ -263,7 +309,7 @@ def start(level: str) -> dict:
                     stdin=subprocess.DEVNULL,
                     stdout=log,
                     stderr=subprocess.STDOUT,
-                    env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"},
+                    env=_environment(),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # no console window on Windows
                 )
         except OSError as exc:

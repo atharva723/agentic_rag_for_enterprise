@@ -1,23 +1,27 @@
-"""What the staff Failures page shows: the questions that went wrong, and why.
+"""What went wrong, and why: the "problem" view of the staff Sessions page.
 
 There are two kinds, the same two the Overview counts:
 
 - a failed response: the run ended with no answer. Its status is busy (the AI service said no, usually a rate limit) or error (something broke);
 - a failed retrieval: the run was answered, but no good evidence was found, so the answer says it is "not confirmed" (the fallback path).
 
-Each failure opens its full path on the Executions page. This module adds what a list cannot show at a glance: how many there are of each kind,
+Each failure opens its full path in the session view. This module adds what a list cannot show at a glance: how many there are of each kind,
 the most common reasons, the step an error stopped at, and what a not-confirmed search had tried. Everything here only reads the audit log.
 """
 import re
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 
 from app.control import runs
 
 REASONS = 8  # how many reasons the summary lists
-KINDS = {"responses": ("busy", "error"), "retrievals": ("unconfirmed",)}  # what each filter of the page keeps
-ANSWERED = "COALESCE(NULLIF(status, ''), 'ok') = 'ok'"  # a row from before the status column was answered, so an empty status counts as answered
-FAILURE = f"(NOT ({ANSWERED}) OR source_used = 'fallback')"  # no answer, or an answer that says it is not confirmed
+KINDS = {  # what each filter keeps. "attention" keeps every kind, but only what no staff member has marked as reviewed
+    "responses": ("busy", "error"),
+    "retrievals": ("unconfirmed",),
+    "busy": ("busy",),
+    "error": ("error",),
+    "attention": ("busy", "error", "unconfirmed"),
+}
 
 
 def _kind(status) -> str:
@@ -63,17 +67,24 @@ def failures(
     limit: int = 25,
     before: int | None = None,
     now: datetime | None = None,
+    *,
+    user_ids=(),
+    text: str = "",
+    start: date | None = None,
+    end: date | None = None,
+    min_tokens: int = 0,
 ) -> dict:
     """One page of failures, newest first: `{"items", "total", "next", "counts", "reasons", "truncated"}`.
 
-    `kind` keeps only the failed responses ("responses") or only the failed retrievals ("retrievals"). `user` is the start of a user id.
-    `before` is the `next` of the page before this one. `counts` is how many there are of each kind (busy, error, unconfirmed) in the period,
-    whatever `kind` says, and `total` and `reasons` (the most common reasons, as {kind, reason, count}) are for the kind asked for. Only the newest
+    `kind` is a key of KINDS: the failed responses ("responses"), the failed retrievals ("retrievals"), one of busy or error, or what is still
+    waiting for a review ("attention"). The other filters are those of runs.match(). `before` is the `next` of the page before this one.
+    `counts` is how many there are of each kind (busy, error, unconfirmed) that match, whatever `kind` says (with "attention", only the ones
+    not reviewed), and `total` and `reasons` (the most common reasons, as {kind, reason, count}) are for the kind asked for. Only the newest
     MAX_SCAN failures of a period are read, and `truncated` says when there were more."""
-    where, args = ["created_at >= ?", FAILURE], [runs.period_of(days, tz_minutes, now).began]
-    if user:
-        where.append("user_id LIKE ? ESCAPE '\\'")
-        args.append(runs.like_text(user) + "%")
+    where, args = runs.match(
+        days, tz_minutes, now, user=user, user_ids=user_ids, text=text, outcome="attention" if kind == "attention" else "problem",
+        start=start, end=end, min_tokens=min_tokens,
+    )  # fmt: skip
     rows = runs.read(f"SELECT id, status, error FROM query_audit WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", [*args, runs.MAX_SCAN + 1])
     found = [(row, _kind(row["status"])) for row in rows[: runs.MAX_SCAN]]
     chosen = [(row, k) for row, k in found if not kind or k in KINDS[kind]]

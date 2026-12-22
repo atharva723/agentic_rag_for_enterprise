@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf9f2">
+  <title>Agentic RAG | IT Support Copilot</title>
+  <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/chat/chat.css">
+</head>
+<body class="chat gated">
+  <!-- Shown until sign-in is checked. If sign-in cannot work, it explains why. -->
+  <main class="gate" id="gate" role="status">
+    <img src="/assets/pixel-bot.png" alt="">
+    <h1 id="gate-title">Checking your sign-in…</h1>
+    <p id="gate-text"></p>
+    <div class="row" id="gate-actions" hidden>
+      <button class="btn btn-primary" id="gate-reload" type="button">Reload</button>
+      <a class="btn" href="/">Home</a>
+    </div>
+  </main>
+
+  <header class="topbar">
+    <div class="topbar-group">
+      <button class="icon-btn" id="sidebar-toggle" type="button" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">
+        <span class="ms" aria-hidden="true">dock_to_left</span>
+      </button>
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span class="brand-name"><strong>Agentic RAG</strong><span class="pill-version">IT Support</span></span>
+      </a>
+    </div>
+
+    <div class="switcher" role="group" aria-label="Chat view">
+      <button type="button" id="view-new-btn" aria-pressed="true"><span class="ms ms-base" aria-hidden="true">add_circle</span><span>New Chat</span></button>
+      <button type="button" id="view-thread-btn" aria-pressed="false" disabled><span class="ms ms-base" aria-hidden="true">chat_bubble_outline</span><span>Active Trace</span></button>
+    </div>
+
+    <div class="topbar-group">
+      <a class="staff-link" href="/staff/overview/" data-staff>
+        <span class="ms ms-sm" aria-hidden="true">monitoring</span>
+        <span>Staff Portal</span>
+      </a>
+      <a class="avatar" href="/staff/health/" data-staff aria-label="System Health"><img src="/assets/astronaut.png" alt=""></a>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Conversations">
+      <div class="sidebar-top">
+        <button class="new-thread" id="new-thread" type="button">
+          <span><span class="ms ms-sm ms-primary" aria-hidden="true">add</span>New Thread</span>
+          <kbd id="shortcut">Ctrl K</kbd>
+        </button>
+        <nav class="history" id="history" aria-label="Recent conversations"></nav>
+      </div>
+      <div class="sidebar-foot">
+        <div class="account">
+          <span class="who"><span class="ms ms-sm" aria-hidden="true">account_circle</span><span class="truncate" id="account-email"></span></span>
+          <button class="link-btn" id="sign-out" type="button">Sign out</button>
+        </div>
+        <a class="staff-card" href="/staff/overview/" data-staff>
+          <span><span class="ms ms-sm" aria-hidden="true">monitoring</span>Staff Portal</span>
+          <small>Monitor and manage</small>
+        </a>
+        <div class="service-row">
+          <span><span class="status-dot busy" id="service-dot"></span><span id="service-text">Checking service…</span></span>
+          <span>KB first</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <!-- New chat -->
+      <section class="view-new" id="view-new">
+        <div class="new-inner">
+          <div class="sticker-bulb" title="Answers start from company documents">
+            <img src="/assets/lightbulb.png" alt="">
+          </div>
+          <div class="greeting">
+            <div class="tag-pill">Company Knowledge First</div>
+            <h1>How can we help with IT today?</h1>
+            <p>Ask about VPN access, passwords, MFA, tickets and more. Answers come from the company's IT documents first, and from the web only when those fall short.</p>
+          </div>
+
+          <form class="composer" id="chat" autocomplete="off">
+            <label for="question" class="sr-only">Your question</label>
+            <textarea id="question" name="question" rows="3" minlength="2" maxlength="3000" required
+              placeholder="Ask anything about IT support, account access, networks or company IT policy..."></textarea>
+            <div class="composer-bar">
+              <div class="chips">
+                <button class="chip web-toggle" type="button" aria-pressed="false" aria-label="Web search" title="Let the assistant use the public web when the company documents do not have the answer. Only a cleaned-up search phrase leaves the network.">
+                  <span class="ms ms-sm" aria-hidden="true">language</span><span>Web search</span>
+                </button>
+                <button class="chip" id="trace-toggle" type="button" aria-pressed="true" title="Show or hide the steps the AI took, above each answer">
+                  <span class="ms ms-sm" aria-hidden="true">tune</span><span>Decision Path</span>
+                </button>
+              </div>
+              <button class="send-btn" id="ask" type="submit"><span>Search &amp; Answer</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></button>
+            </div>
+          </form>
+          <p class="form-note bad" id="new-note" role="alert" hidden></p>
+
+          <div class="suggestions" role="group" aria-label="Suggested questions">
+            <button class="suggestion" type="button" data-prompt="How do I connect to the company VPN from home?">
+              <div class="row"><strong>Connect to the VPN from home</strong><span class="ms ms-sm" aria-hidden="true">arrow_outward</span></div>
+              <span>Step-by-step remote access guidance from the VPN and remote access guide.</span>
+            </button>
+            <button class="suggestion" type="button" data-prompt="How do I reset my password if I am locked out?">
+              <div class="row"><strong>Reset a forgotten password</strong><span class="ms ms-sm" aria-hidden="true">arrow_outward</span></div>
+              <span>Self-service reset steps and the password policy you need to meet.</span>
+            </button>
+            <button class="suggestion" type="button" data-prompt="What are the ticket priority levels and their response times?">
+              <div class="row"><strong>Understand ticket priorities</strong><span class="ms ms-sm" aria-hidden="true">arrow_outward</span></div>
+              <span>Priority levels, response targets and when a ticket is escalated.</span>
+            </button>
+            <button class="suggestion" type="button" data-prompt="What is the latest Microsoft Teams outage guidance?">
+              <div class="row"><strong>Check a public service issue</strong><span class="ms ms-sm" aria-hidden="true">arrow_outward</span></div>
+              <span>Falls back to web search for public topics your documents do not cover.</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active thread -->
+      <section class="view-thread" id="view-thread" hidden>
+        <div class="thread-scroll" id="thread-scroll">
+          <div class="thread-inner">
+            <div class="thread-head">
+              <div class="left"><span class="session-tag" id="session-tag">THREAD</span><h2 id="thread-title"></h2></div>
+              <div class="right">
+                <img src="/assets/pixel-bot.png" alt="">
+                <span id="thread-count"></span>
+                <button class="icon-btn" id="rename-btn" type="button" aria-label="Rename this chat" title="Rename this chat"><span class="ms ms-base" aria-hidden="true">edit</span></button>
+                <button class="icon-btn danger" id="delete-btn" type="button" aria-label="Delete this chat" title="Delete this chat"><span class="ms ms-base" aria-hidden="true">delete</span></button>
+              </div>
+            </div>
+            <div class="messages" id="messages" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="dock">
+          <div class="dock-inner">
+            <form class="dock-input" id="follow-up" autocomplete="off">
+              <button class="chip web-toggle" type="button" aria-pressed="false" aria-label="Web search" title="Let the assistant use the public web when the company documents do not have the answer. Only a cleaned-up search phrase leaves the network.">
+                <span class="ms ms-sm" aria-hidden="true">language</span><span>Web search</span>
+              </button>
+              <label for="follow-up-input" class="sr-only">Ask another question</label>
+              <input id="follow-up-input" type="text" minlength="2" maxlength="3000" required placeholder="Ask another question in this thread...">
+              <button class="send-btn" id="send" type="submit"><span>Send</span><span class="ms ms-sm" aria-hidden="true">arrow_upward</span></button>
+            </form>
+            <div class="dock-hints">
+              <span>Follow-ups use this chat's recent messages</span>
+              <span>Press Enter to send</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="sheet" id="rename-dialog" aria-labelledby="rename-title">
+    <div class="bar-title"><span id="rename-title">Rename chat</span><button type="button" id="rename-close" aria-label="Close"><span class="ms ms-xs" aria-hidden="true">close</span></button></div>
+    <form id="rename-form" method="dialog">
+      <label for="rename-input">Chat name</label>
+      <input class="field" id="rename-input" type="text" maxlength="200" autocomplete="off" required>
+      <p class="form-note" id="rename-note" role="status"></p>
+      <div class="row">
+        <button class="btn btn-soft" type="button" id="rename-cancel">Cancel</button>
+        <button class="btn btn-primary" id="rename-save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="delete-dialog" aria-labelledby="delete-title">
+    <div class="bar-title"><span id="delete-title">Delete chat</span><button type="button" id="delete-close" aria-label="Close"><span class="ms ms-xs" aria-hidden="true">close</span></button></div>
+    <form id="delete-form" method="dialog">
+      <p id="delete-text"></p>
+      <p class="form-note" id="delete-note" role="status"></p>
+      <div class="row">
+        <button class="btn btn-soft" type="button" id="delete-cancel">Keep It</button>
+        <button class="btn btn-danger" id="delete-confirm" type="submit">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+  <script src="/shared/vendor/supabase.js"></script>
+  <script src="/shared/common.js"></script>
+  <script src="/shared/auth.js"></script>
+  <script src="/shared/staff.js"></script>
+  <script src="/chat/chat.js"></script>
+</body>
+</html>

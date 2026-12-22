@@ -1,4 +1,4 @@
-// Checks the page's live-reply code (readEvents and stream() in ui/common.js) by running the real file under Node.
+// Checks the page's live-reply code (readEvents and stream() in ui/shared/common.js) by running the real file under Node.
 // Run by tests/test_ui_stream.py. Exits with an error message when a check fails.
 const fs = require("fs");
 const path = require("path");
@@ -7,7 +7,7 @@ const assert = require("assert");
 
 const sandbox = { console, Intl, TextDecoder, TextEncoder, ReadableStream, Response, Headers, AbortSignal, document: {}, setTimeout };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "common.js"), "utf8") + "\n;globalThis.api = { readEvents, parseEvent, stream };", sandbox);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "shared", "common.js"), "utf8") + "\n;globalThis.api = { readEvents, parseEvent, stream };", sandbox);
 const { readEvents, parseEvent, stream } = sandbox.api;
 
 const enc = new TextEncoder();

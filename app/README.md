@@ -6,7 +6,7 @@ All the Python code. Each sub-folder has one job.
 - [`rag/`](rag/README.md) - the knowledge base. Puts documents in and searches them.
 - [`tools/`](tools/README.md) - things the agent can use besides the knowledge base (web search).
 - [`supabase/`](supabase/README.md) - accounts, saved chats and the locked audit tables (Supabase). Nothing else in the app talks to Supabase directly.
-- [`control/`](control/README.md) - the staff portal's numbers: it reads the audit log for the Overview, Executions, Sessions and Failures pages, reads Pinecone for the Knowledge Base page, reads the saved evaluation runs (a Supabase table, or the files in `data/evals/`) for the Evaluation page, and asks each service how it is doing for the System Health page and the Overview's health strip. It only reads, except that the Evaluation page's button starts the evaluation tool as a process of its own.
+- [`control/`](control/README.md) - the staff portal's numbers: it reads the audit log for the Overview and Sessions pages (answers from saved chats, emails from Supabase), reads Pinecone for the Knowledge Base page, reads the saved evaluation runs (a Supabase table, or the files in `data/evals/`) for the Evaluation page, and asks each service how it is doing for the System Health page and the Overview's health strip. It only reads, except that the Evaluation page's buttons start the evaluation tool as a process of its own.
 - [`api/`](api/README.md) - the web endpoints. No logic, it just hands work to the others.
 
 Files here:

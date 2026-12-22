@@ -3,7 +3,7 @@ routes that serve them. Records are made by the real writer (app/audit.py), so w
 each other. The structure of the pages is checked in test_api.py, and their numbers in a real browser."""
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -66,7 +66,8 @@ def questions(**filters):
 
 def test_a_log_that_is_not_there_yet_gives_empty_reports_and_no_file_is_made(audit_file):
     report = runs.overview(7, now=NOW)
-    assert report["totals"] == {"questions": 0, "ok": 0, "busy": 0, "error": 0, "today": 0, "success_rate": None}
+    assert report["totals"] == {"questions": 0, "ok": 0, "busy": 0, "error": 0, "today": 0, "confirmed": 0}
+    assert report["latency"] == {"average_ms": None, "slowest_ms": None, "slowest_id": None}
     assert report["recent"] == [] and len(report["days"]) == 7 and report["days"][-1]["date"] == "2026-12-10"
     assert runs.log_facts()["questions"] == 0 and runs.log_facts()["uploads"] == 0
     assert runs.executions() == {"items": [], "total": 0, "next": None}
@@ -75,12 +76,86 @@ def test_a_log_that_is_not_there_yet_gives_empty_reports_and_no_file_is_made(aud
 
 
 def test_the_overview_holds_exactly_what_the_page_shows_and_nothing_more():
-    """The portal covers failed responses, failed retrievals, health and the traces. Time and token statistics are not part of it."""
+    """Tokens used are not part of this report: the route adds them (runs.usage_since)."""
     add(tokens={"m": 5})
     report = runs.overview(7, now=NOW)
-    assert set(report) == {"range", "totals", "sources", "days", "recent"}
-    assert set(report["totals"]) == {"questions", "ok", "busy", "error", "today", "success_rate"}
-    assert set(report["days"][0]) == {"date", "ok", "failed"}
+    assert set(report) == {"range", "totals", "sources", "latency", "days", "recent"}
+    assert set(report["totals"]) == {"questions", "ok", "busy", "error", "today", "confirmed"}
+    assert set(report["days"][0]) == {"date", "ok", "unconfirmed", "failed"}
+
+
+def test_confirmed_answers_leave_out_the_ones_with_no_evidence_and_the_times_are_of_answered_runs():
+    add("good", ms=1000)
+    add("no evidence", source="fallback", ms=4000)
+    add("broke", source="none", status="error", error="boom", ms=60_000)
+    report = runs.overview(7, now=NOW)
+    assert (report["totals"]["ok"], report["totals"]["confirmed"]) == (2, 1)
+    assert report["days"][-1] == {"date": "2026-12-10", "ok": 2, "unconfirmed": 1, "failed": 1}
+    slowest = runs.executions(30, text="no evidence", now=NOW)["items"][0]["id"]
+    assert report["latency"] == {"average_ms": 2500, "slowest_ms": 4000, "slowest_id": slowest}  # the failed run's time is not an answer's time
+
+
+def test_tokens_since_a_moment_add_up_by_model_with_the_evaluation_runs(monkeypatch):
+    add(tokens={"fast": 100, "big": 50}, at=NOW)
+    add(tokens={"fast": 10}, at=NOW - 2 * D)  # too old
+    monkeypatch.setattr(get_settings(), "groq_daily_tokens", 200_000)
+    assert runs.usage_since(NOW - D, {"big": 500}) == {"models": [{"model": "big", "tokens": 550}, {"model": "fast", "tokens": 100}], "limit": 200_000}
+    monkeypatch.setattr(get_settings(), "groq_daily_tokens", 0)
+    assert runs.usage_since(NOW + D) == {"models": [], "limit": None}
+
+
+def test_every_question_has_one_outcome_word_and_each_outcome_filter_finds_its_own():
+    for source in ("private_kb", "web_search", "direct", "fallback"):
+        add(source, source=source)
+    add("busy", source="none", status="busy", error="limit")
+    add("broke", source="none", status="error", error="boom")
+    outcomes = {item["question"]: item["outcome"] for item in runs.executions(30, now=NOW)["items"]}
+    assert outcomes == {"private_kb": "company_docs", "web_search": "web", "direct": "chat", "fallback": "unconfirmed", "busy": "busy", "broke": "error"}
+    for question, outcome in outcomes.items():
+        assert questions(outcome=outcome) == [question]
+    assert sorted(questions(outcome="failed")) == ["broke", "busy"]
+    assert sorted(questions(outcome="problem")) == sorted(questions(outcome="attention")) == ["broke", "busy", "fallback"]
+
+
+def test_a_reviewed_problem_no_longer_needs_attention_and_can_be_unmarked():
+    broke, odd = add("broke", source="none", status="error", error="boom"), add("odd", source="fallback")
+    assert audit.set_reviewed(broke, True) and audit.set_reviewed(broke, True)  # marking twice is fine
+    assert questions(outcome="attention") == ["odd"] and sorted(questions(outcome="problem")) == ["broke", "odd"]
+    assert [runs.execution(run_id)["reviewed"] for run_id in (broke, odd)] == [True, False]
+    assert audit.set_reviewed(broke, False) and sorted(questions(outcome="attention")) == ["broke", "odd"]
+    assert audit.set_reviewed(odd + 1, True) is False
+
+
+def test_a_review_mark_goes_when_its_question_is_cleaned_up(monkeypatch):
+    old, new = add("old", at=NOW - 400 * D), add("new", at=datetime.now(timezone.utc))
+    audit.set_reviewed(old, True)
+    audit.set_reviewed(new, True)
+    monkeypatch.setattr(get_settings(), "audit_retention_days", 30)
+    audit.prune()
+    assert [row["run_id"] for row in runs.read("SELECT run_id FROM reviews")] == [new]
+
+
+def test_dates_picked_by_the_viewer_are_whole_days_in_their_own_zone_and_win_over_days():
+    add("9th in Delhi", at=datetime(2026, 12, 8, 19, 0, tzinfo=timezone.utc))  # 00:30 on the 9th there
+    add("10th in Delhi", at=datetime(2026, 12, 9, 19, 0, tzinfo=timezone.utc))
+    ninth = date(2026, 12, 9)
+    found = runs.executions(1, 330, now=NOW, start=ninth, end=ninth)
+    assert [item["question"] for item in found["items"]] == ["9th in Delhi"]
+    assert questions(start=ninth) == ["10th in Delhi"] and questions(end=date(2026, 12, 8)) == ["9th in Delhi"]  # UTC, with one side open
+
+
+def test_the_token_filter_keeps_questions_that_used_at_least_that_many():
+    add("cheap", tokens={"a": 100})
+    add("dear", tokens={"a": 600, "b": 500})
+    add("unrecorded")
+    assert questions(min_tokens=1000) == ["dear"] and questions(min_tokens=1) == ["dear", "cheap"]
+
+
+def test_the_flags_say_what_is_worth_a_second_look():
+    plain = add("plain", detail={"decision": {"grade": "good", "retries": 0}})
+    odd = add("odd", ms=12_000, web=True, detail={"decision": {"grade": "weak", "retries": 1}})
+    assert runs.execution(plain)["flags"] == []
+    assert runs.execution(odd)["flags"] == ["weak_evidence", "rewritten", "slow", "web_button"]
 
 
 def test_the_overview_counts_outcomes_and_sources_and_an_old_row_counts_as_answered():
@@ -90,7 +165,7 @@ def test_the_overview_counts_outcomes_and_sources_and_an_old_row_counts_as_answe
     add(source="none", status="error", error="boom")
     add_old(source="private_kb")  # no status: it was answered
     report = runs.overview(30, now=NOW)
-    assert report["totals"] == {"questions": 8, "ok": 6, "busy": 1, "error": 1, "today": 8, "success_rate": 0.75}
+    assert report["totals"] == {"questions": 8, "ok": 6, "busy": 1, "error": 1, "today": 8, "confirmed": 5}
     assert report["sources"] == {"private_kb": 3, "web_search": 1, "fallback": 1, "direct": 1}  # answers only: a run with none has no source
 
 
@@ -206,7 +281,7 @@ def test_searching_for_a_percent_sign_an_underscore_or_a_backslash_finds_only_th
 def test_a_listed_execution_has_exactly_the_fields_the_page_uses_and_a_long_question_is_cut():
     add("x" * 1000, user=USER_A, tokens={"a": 5, "b": 6}, web=True, ms=1234)
     (item,) = runs.executions(30, now=NOW)["items"]
-    assert set(item) == {"id", "created_at", "question", "source_used", "status", "latency_ms", "tokens", "user_id", "web"}  # nothing internal
+    assert set(item) == {"id", "created_at", "question", "source_used", "status", "outcome", "latency_ms", "tokens", "user_id", "conversation_id", "web", "reviewed"}  # nothing internal
     assert (item["question"], item["tokens"], item["web"], item["latency_ms"]) == ("x" * 300 + "…", 11, True, 1234)
     assert runs.execution(item["id"])["question"] == "x" * 1000  # the detail has all of it
 
@@ -277,7 +352,7 @@ def test_damaged_stored_json_means_not_recorded_and_never_breaks_a_page(detail_j
 def test_the_detail_has_exactly_the_fields_the_page_uses_and_nothing_internal():
     detail = runs.execution(add("q"))
     assert set(detail) == {
-        "id", "created_at", "question", "source_used", "status", "latency_ms", "tokens", "user_id", "web",
+        "id", "created_at", "question", "source_used", "status", "outcome", "latency_ms", "tokens", "user_id", "web", "reviewed", "flags",
         "conversation_id", "error", "tokens_by_model", "trace", "steps", "decision", "evidence", "citations", "recorded",
     }  # fmt: skip
 
@@ -344,7 +419,7 @@ def test_the_routes_serve_the_reports():
     [
         "overview?days=0", "overview?days=366", "overview?days=x", "overview?tz=841", "overview?tz=-721",
         "executions?days=0", "executions?days=3651", "executions?limit=0", "executions?limit=101", "executions?before=0",
-        "executions?status=bogus", "executions?source=bogus", f"executions?q={'x' * 201}", f"executions?user={'x' * 65}",
+        "executions?status=bogus", "executions?source=bogus", f"executions?q={'x' * 201}", f"executions?user={'x' * 101}",
         "executions/0", "executions/abc",
     ],
 )  # fmt: skip

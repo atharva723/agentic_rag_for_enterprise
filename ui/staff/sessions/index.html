@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf9f2">
+  <title>Agentic RAG | Sessions</title>
+  <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/staff/staff.css">
+</head>
+<body class="page gated">
+  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <main class="gate" id="gate" role="status">
+    <img src="/assets/pixel-bot.png" alt="">
+    <h1 id="gate-title">Checking staff access…</h1>
+    <p id="gate-text"></p>
+    <div class="row" id="gate-actions" hidden>
+      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <a class="btn" href="/chat/">Back to Chat</a>
+    </div>
+  </main>
+
+  <header class="page-header">
+    <div class="page-header-inner">
+      <div class="page-left">
+        <a class="page-brand" href="/">
+          <span class="mark"><span class="ms" aria-hidden="true">auto_awesome_motion</span></span>
+          <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
+        </a>
+        <nav class="page-nav" aria-label="Main">
+          <a href="/staff/overview/" data-staff>Overview</a>
+          <a href="/staff/sessions/" data-staff aria-current="page">Sessions</a>
+          <a href="/staff/kb/" data-staff>Knowledge Base</a>
+          <a href="/staff/evals/" data-staff>Evaluation</a>
+          <a href="/staff/health/" data-staff>Health</a>
+        </nav>
+      </div>
+      <div class="page-right">
+        <a class="btn btn-strong" href="/chat/"><span class="ms ms-sm" aria-hidden="true">arrow_back</span><span>Return to Chat</span></a>
+        <span class="divider-v"></span>
+        <span class="avatar" aria-hidden="true"><img src="/assets/astronaut.png" alt=""></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div class="page-title">
+      <div class="copy">
+        <h1>Sessions</h1>
+        <span class="page-sub">Every chat and question, with its answer and trace</span>
+      </div>
+      <div class="title-actions">
+        <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+      </div>
+    </div>
+
+    <section class="section-stack" aria-label="Sessions">
+      <div class="segmented" role="group" aria-label="What to list">
+        <button type="button" id="show-chats" aria-pressed="true">Chats</button>
+        <button type="button" id="show-questions" aria-pressed="false">Questions</button>
+      </div>
+
+      <div class="toolbar">
+        <div class="filters">
+          <label class="sr-only" for="f-days">Period</label>
+          <select class="field" id="f-days">
+            <option value="1">Today</option>
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="3650">All time</option>
+            <option value="custom">Pick dates</option>
+          </select>
+          <span class="date-range" id="dates" hidden>
+            <label for="f-start">From</label><input class="field" id="f-start" type="date" min="2000-01-01" max="2100-01-01">
+            <label for="f-end">to</label><input class="field" id="f-end" type="date" min="2000-01-01" max="2100-01-01">
+          </span>
+          <label class="sr-only" for="f-user">Person</label>
+          <input class="field user-field" id="f-user" type="search" list="users" placeholder="Person: email or id" autocomplete="off" spellcheck="false" maxlength="100">
+          <datalist id="users"></datalist>
+          <label class="sr-only" for="f-text">Words in a question</label>
+          <input class="field" id="f-text" type="search" placeholder="Search questions..." autocomplete="off" maxlength="200">
+          <label class="sr-only" for="f-tokens">At least this many tokens</label>
+          <input class="field tokens-field" id="f-tokens" type="number" min="0" step="500" placeholder="Min tokens">
+          <button class="btn" id="clear" type="button">Clear</button>
+        </div>
+      </div>
+
+      <div class="chips" id="outcomes" role="group" aria-label="Outcome">
+        <button type="button" data-outcome="" aria-pressed="true">All</button>
+        <button type="button" data-outcome="attention" aria-pressed="false" title="Not confirmed, AI busy or error, and not marked as reviewed yet">Needs attention</button>
+        <button type="button" data-outcome="unconfirmed" aria-pressed="false" title="Answered, but no good evidence was found">Not confirmed</button>
+        <button type="button" data-outcome="failed" aria-pressed="false" title="AI busy or an error">No answer</button>
+        <button type="button" data-outcome="busy" aria-pressed="false">AI busy</button>
+        <button type="button" data-outcome="error" aria-pressed="false">Error</button>
+        <button type="button" data-outcome="company_docs" aria-pressed="false">Company docs</button>
+        <button type="button" data-outcome="web" aria-pressed="false">Web</button>
+        <button type="button" data-outcome="chat" aria-pressed="false">Chat only</button>
+      </div>
+
+      <p class="muted-line" id="summary" role="status">Loading…</p>
+      <p class="muted-line" id="reasons" hidden></p>
+      <p class="muted-line" id="people-note" hidden></p>
+      <p class="form-note" id="note" role="status" hidden></p>
+
+      <div class="table-card" id="table-card">
+        <div class="table-scroll">
+          <table class="docs runs">
+            <thead><tr id="heads"></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty" hidden>
+          <img src="/assets/chat-bot.png" alt="">
+          <strong id="empty-title">No chats yet</strong>
+          <span id="empty-text">When someone asks the assistant something, it shows up here.</span>
+        </div>
+        <div class="table-foot">
+          <span id="showing">Loading…</span>
+          <button class="btn" id="more" type="button" hidden><span>Load more</span><span class="ms ms-sm" aria-hidden="true">expand_more</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/shared/common.js"></script>
+  <script src="/shared/staff.js"></script>
+  <script src="/staff/portal.js"></script>
+  <script src="/staff/sessions/sessions.js"></script>
+</body>
+</html>

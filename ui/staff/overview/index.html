@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf9f2">
+  <title>Agentic RAG | Overview</title>
+  <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/staff/staff.css">
+</head>
+<body class="page gated">
+  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <main class="gate" id="gate" role="status">
+    <img src="/assets/pixel-bot.png" alt="">
+    <h1 id="gate-title">Checking staff access…</h1>
+    <p id="gate-text"></p>
+    <div class="row" id="gate-actions" hidden>
+      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <a class="btn" href="/chat/">Back to Chat</a>
+    </div>
+  </main>
+
+  <header class="page-header">
+    <div class="page-header-inner">
+      <div class="page-left">
+        <a class="page-brand" href="/">
+          <span class="mark"><span class="ms" aria-hidden="true">auto_awesome_motion</span></span>
+          <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
+        </a>
+        <nav class="page-nav" aria-label="Main">
+          <a href="/staff/overview/" data-staff aria-current="page">Overview</a>
+          <a href="/staff/sessions/" data-staff>Sessions</a>
+          <a href="/staff/kb/" data-staff>Knowledge Base</a>
+          <a href="/staff/evals/" data-staff>Evaluation</a>
+          <a href="/staff/health/" data-staff>Health</a>
+        </nav>
+      </div>
+      <div class="page-right">
+        <a class="btn btn-strong" href="/chat/"><span class="ms ms-sm" aria-hidden="true">arrow_back</span><span>Return to Chat</span></a>
+        <span class="divider-v"></span>
+        <span class="avatar" aria-hidden="true"><img src="/assets/astronaut.png" alt=""></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div class="page-title">
+      <div class="copy">
+        <h1>Overview</h1>
+        <span class="page-sub" id="period-text"></span>
+      </div>
+      <div class="title-actions">
+        <label class="sr-only" for="range">Period</label>
+        <select class="field" id="range">
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="90">Last 90 days</option>
+        </select>
+        <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+      </div>
+    </div>
+
+    <section class="health-strip" aria-label="Service health">
+      <span class="status-dot busy" id="strip-dot" aria-hidden="true"></span>
+      <b class="strip-text" id="strip-text" role="status">Checking the services…</b>
+      <div id="strip-list"></div>
+      <a class="strip-link" href="/staff/health/" data-staff><span>Details</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></a>
+    </section>
+
+    <p class="form-note" id="note" role="status" hidden></p>
+
+    <section class="kpis" id="kpis" aria-label="Key numbers">
+      <div class="kpi"><span class="label">Questions</span><b class="value" id="kpi-questions">–</b><span class="sub" id="kpi-questions-sub"></span></div>
+      <div class="kpi" title="Answered, with evidence behind the answer"><span class="label">Confirmed answers</span><b class="value" id="kpi-answered">–</b><span class="sub" id="kpi-answered-sub"></span></div>
+      <a class="kpi" id="card-failed" href="/staff/sessions/?show=questions&amp;outcome=failed" data-staff><span class="label">No answer</span><b class="value" id="kpi-failed">–</b><span class="sub" id="kpi-failed-sub"></span><span class="more">See the questions →</span></a>
+      <a class="kpi" id="card-retrievals" href="/staff/sessions/?show=questions&amp;outcome=unconfirmed" data-staff><span class="label">Not confirmed</span><b class="value" id="kpi-retrievals">–</b><span class="sub" id="kpi-retrievals-sub"></span><span class="more">See the questions →</span></a>
+    </section>
+
+    <div class="portal-grid">
+      <section class="panel" aria-labelledby="usage-title">
+        <h2 id="usage-title">Questions per day</h2>
+        <p>Click a day to see its questions.</p>
+        <ul class="legend"><li>Confirmed</li><li class="unsure">Not confirmed</li><li class="fail">No answer</li></ul>
+        <div id="usage-chart"></div>
+      </section>
+
+      <div class="section-stack">
+        <section class="panel" aria-labelledby="sources-title">
+          <h2 id="sources-title">How questions were answered</h2>
+          <p>Answered questions, by the path the agent took.</p>
+          <div id="source-bars"></div>
+        </section>
+        <section class="panel" aria-labelledby="tokens-title">
+          <h2 id="tokens-title">Last 24 hours and speed</h2>
+          <p>AI tokens used per model (questions and evaluations) against the free daily limit, and answer times for the period.</p>
+          <div id="usage-bars"></div>
+        </section>
+      </div>
+    </div>
+
+    <section class="section-stack" aria-labelledby="latest-title">
+      <div class="toolbar">
+        <h2 class="section-title" id="latest-title">Latest questions</h2>
+        <a class="btn" href="/staff/sessions/?show=questions" data-staff><span>View all</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></a>
+      </div>
+      <div class="table-card">
+        <div class="table-scroll">
+          <table class="docs runs">
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">Question</th><th scope="col">Outcome</th><th scope="col">Time taken</th><th scope="col" class="right">Tokens</th></tr>
+            </thead>
+            <tbody id="recent-rows"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="recent-empty" hidden>
+          <img src="/assets/chat-bot.png" alt="">
+          <strong>No questions yet</strong>
+          <span>When someone asks the assistant something, it shows up here.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/shared/common.js"></script>
+  <script src="/shared/staff.js"></script>
+  <script src="/staff/portal.js"></script>
+  <script src="/staff/overview/overview.js"></script>
+</body>
+</html>

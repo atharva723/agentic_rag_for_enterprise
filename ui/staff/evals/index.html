@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf9f2">
+  <title>Agentic RAG | Evaluation</title>
+  <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/staff/staff.css">
+  <link rel="stylesheet" href="/staff/evals/evals.css">
+</head>
+<body class="page gated">
+  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <main class="gate" id="gate" role="status">
+    <img src="/assets/pixel-bot.png" alt="">
+    <h1 id="gate-title">Checking staff access…</h1>
+    <p id="gate-text"></p>
+    <div class="row" id="gate-actions" hidden>
+      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <a class="btn" href="/chat/">Back to Chat</a>
+    </div>
+  </main>
+
+  <header class="page-header">
+    <div class="page-header-inner">
+      <div class="page-left">
+        <a class="page-brand" href="/">
+          <span class="mark"><span class="ms" aria-hidden="true">auto_awesome_motion</span></span>
+          <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
+        </a>
+        <nav class="page-nav" aria-label="Main">
+          <a href="/staff/overview/" data-staff>Overview</a>
+          <a href="/staff/sessions/" data-staff>Sessions</a>
+          <a href="/staff/kb/" data-staff>Knowledge Base</a>
+          <a href="/staff/evals/" data-staff aria-current="page">Evaluation</a>
+          <a href="/staff/health/" data-staff>Health</a>
+        </nav>
+      </div>
+      <div class="page-right">
+        <a class="btn btn-strong" href="/chat/"><span class="ms ms-sm" aria-hidden="true">arrow_back</span><span>Return to Chat</span></a>
+        <span class="divider-v"></span>
+        <span class="avatar" aria-hidden="true"><img src="/assets/astronaut.png" alt=""></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div class="page-title">
+      <div class="copy">
+        <h1>Evaluation</h1>
+        <span class="page-sub">Scores on a fixed list of questions, run after run</span>
+      </div>
+      <div class="title-actions">
+        <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+      </div>
+    </div>
+
+    <section class="section-stack" aria-label="Evaluation">
+      <section class="panel run-panel" aria-labelledby="run-title">
+        <h2 id="run-title">Run an evaluation</h2>
+        <p>Asks the assistant the fixed list of questions and scores what comes back.</p>
+        <div class="run-row">
+          <label class="sr-only" for="level">What to run</label>
+          <select class="field" id="level">
+            <option value="search">Search check · free</option>
+            <option value="agent">Agent check · about 30,000 Groq tokens</option>
+            <option value="judge">Agent check + AI judge · about 40,000 Groq tokens</option>
+          </select>
+          <button class="btn btn-primary" id="run" type="button"><span class="ms ms-sm" aria-hidden="true">play_arrow</span><span>Run evaluation</span></button>
+        </div>
+        <p class="muted-line" id="level-hint"></p>
+        <div class="run-progress" id="progress" hidden>
+          <div id="progress-bars"></div>
+          <p class="muted-line" id="progress-text" role="status"></p>
+        </div>
+        <p class="form-note" id="run-note" role="status" hidden></p>
+      </section>
+
+      <div class="history-line">
+        <p class="muted-line" id="where" role="status">Loading…</p>
+        <button class="btn" id="sync" type="button" hidden><span class="ms ms-sm" aria-hidden="true">cloud_upload</span><span>Sync now</span></button>
+      </div>
+      <p class="form-note" id="note" role="status" hidden></p>
+
+      <div class="group-head">
+        <h2 class="section-title">Search check</h2>
+        <p class="muted-line" id="search-when">Does the search find the right documents?</p>
+      </div>
+      <section class="kpis" id="search-kpis" aria-label="Latest search check"></section>
+
+      <div class="group-head">
+        <h2 class="section-title">Agent check</h2>
+        <p class="muted-line" id="agent-when">Does the whole agent answer well?</p>
+      </div>
+      <section class="kpis" id="agent-kpis" aria-label="Latest agent check"></section>
+
+      <section class="panel" aria-labelledby="trend-title">
+        <h2 id="trend-title">Progress over time</h2>
+        <p>One bar for each run, the oldest on the left. Higher is better. Hover a bar for its date.</p>
+        <div class="trends" id="trends"></div>
+        <p class="muted-line" id="no-trends" hidden>Charts appear once a check has run twice.</p>
+      </section>
+
+      <div class="toolbar">
+        <h2 class="section-title">All runs</h2>
+        <div class="filters">
+          <label class="sr-only" for="f-kind">Kind</label>
+          <select class="field" id="f-kind">
+            <option value="">Kind: All</option>
+            <option value="retrieval">Search checks</option>
+            <option value="agent">Agent checks</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-card" id="table-card">
+        <div class="table-scroll">
+          <table class="docs evals">
+            <thead>
+              <tr>
+                <th scope="col">When</th><th scope="col">Run</th><th scope="col">Result</th><th scope="col" class="right">Questions</th>
+                <th scope="col" class="right">Took</th><th scope="col" class="right">Tokens</th><th scope="col">State</th>
+              </tr>
+            </thead>
+            <tbody id="runs"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty" hidden>
+          <img src="/assets/chat-bot.png" alt="">
+          <strong id="empty-title">No evaluation runs yet</strong>
+          <span id="empty-text">Press Run evaluation above. Each run is saved and shows up here.</span>
+        </div>
+        <div class="table-foot"><span id="showing">Loading…</span></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="sheet wide" id="detail" aria-labelledby="detail-title">
+    <div class="bar-title">
+      <span id="detail-title">Run</span>
+      <button type="button" id="detail-close" aria-label="Close"><span class="ms ms-xs" aria-hidden="true">close</span></button>
+    </div>
+    <div class="detail" id="detail-body"></div>
+  </dialog>
+
+  <script src="/shared/common.js"></script>
+  <script src="/shared/staff.js"></script>
+  <script src="/staff/portal.js"></script>
+  <script src="/staff/evals/evals.js"></script>
+</body>
+</html>
