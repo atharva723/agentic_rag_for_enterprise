@@ -1,4 +1,5 @@
 """Step 1: decide if the question needs the knowledge base or is just chat, and tidy the search query."""
+from app import studio
 from app.agent import llm, prompts
 from app.agent.state import AgentState, FollowUpDecision, RouteDecision
 
@@ -17,13 +18,14 @@ def route_question(state: AgentState) -> dict:
     history = state.get("history")
     unsure = dict(route="kb", query=question, also="", public=False, also_public=False)  # unreadable reply: search the KB only, never the web
     if history:
-        prompt = prompts.ROUTER.format(question=prompts.FOLLOW_UP.format(question=question, history=prompts.format_history(history)))
+        follow_up = studio.value("FOLLOW_UP").format(question=question, history=prompts.format_history(history))
+        prompt = studio.value("ROUTER").format(question=follow_up)
         default = FollowUpDecision(**unsure, standalone=question)
-        decision = llm.decide(FollowUpDecision, prompt, default)
+        decision = llm.decide(FollowUpDecision, prompt, default, fast=studio.fast("route_question"))
         standalone = llm.one_line(decision.standalone, question)
     else:
         default = RouteDecision(**unsure)
-        decision = llm.decide(RouteDecision, prompts.ROUTER.format(question=question), default)
+        decision = llm.decide(RouteDecision, studio.value("ROUTER").format(question=question), default, fast=studio.fast("route_question"))
         standalone = question
     kb = decision.route == "kb"
     query = llm.one_line(decision.query, standalone) if kb else standalone

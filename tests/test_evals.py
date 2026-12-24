@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app import studio
 from app.config import Settings, get_settings
 from app.rag import store
 from eval_helpers import FOLLOWUPS, PATHS, QUESTIONS, ROOT, install_ask, question, raw, reply, seeded
@@ -386,6 +387,19 @@ def test_ids_and_k_choose_what_is_searched(perfect_kb, monkeypatch):
     monkeypatch.setattr(get_settings(), "top_k", 3)
     main(["Q01", "--no-save"])
     assert asked == [(QUESTIONS["Q01"]["question"], 3)]  # top_k from the settings
+
+
+def test_a_draft_file_is_tried_without_being_published_and_the_run_says_so(perfect_kb, tmp_path):
+    draft = tmp_path / "draft.json"
+    draft.write_text('{"top_k": 2}', encoding="utf-8")
+    main(["Q01", "--draft", str(draft)])
+    (saved,) = results.saved_files()
+    run = json.loads(saved.read_text(encoding="utf-8"))
+    assert run["config"]["draft"] == ["Results per search (top-K)"] and run["config"]["top_k"] == run["scores"]["k"] == 2
+    assert studio.current()["version"] == 0
+    draft.write_text('{"top_k": 99}', encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main(["Q01", "--draft", str(draft)])
 
 
 def test_no_save_writes_nothing_and_a_note_is_kept_with_the_run(perfect_kb, results_folder):

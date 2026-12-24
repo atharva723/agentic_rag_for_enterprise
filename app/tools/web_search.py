@@ -6,6 +6,7 @@ from functools import lru_cache
 import httpx
 from langchain_core.documents import Document
 
+from app import studio
 from app.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ def search(query: str) -> list[Document]:
     body = {
         "query": query,
         "search_depth": "basic",  # 1 credit per search ("advanced" costs 2)
-        "max_results": min(get_settings().top_k, MAX_RESULTS),
+        "max_results": min(studio.value("top_k"), MAX_RESULTS),
         "chunks_per_source": 2,  # about 500 characters per chunk: enough to judge and answer, small enough for the LLM
         "include_published_date": True,  # lets the answer say how old a source is
         "exclude_domains": SKIP_DOMAINS,

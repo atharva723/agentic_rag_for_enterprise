@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     upload_dir: Path = ROOT / "data" / "uploads"
     kb_dir: Path = ROOT / "data" / "kb"  # the folder `python -m app.rag.ingest` loads; subfolders such as batch-1/ are read too
     audit_db: Path = ROOT / "data" / "audit.db"
+    studio_db: Path = ROOT / "data" / "studio.db"  # the versions published on the Agent Studio page. None = the code's prompts and the settings here
     eval_dir: Path = ROOT / "data" / "evals"  # where `python -m evals` saves each run, one JSON file per run (the Staff Portal reads them, it never writes them)
     audit_retention_days: int = 90  # audit rows older than this are deleted (at start-up, and each time a question is saved). 0 = keep everything
     audit_sync: bool = True  # copy audit records to Supabase in the background. Needs SUPABASE_SECRET_KEY and supabase/audit_schema.sql. False = audit_db only

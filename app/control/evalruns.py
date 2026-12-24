@@ -28,8 +28,10 @@ SYNC_TIMEOUT = 90  # seconds the "Sync now" button may take
 ID = r"(?:retrieval|agent)-\d{8}T\d{6}Z(?:-\d+)?"  # a run's id: its file name without .json (evals/results.py)
 KINDS = ("retrieval", "agent")
 SUMMARY = "id,kind,started_at,seconds,note,config,scores,stopped,not_run"  # the table's columns without the questions, which are the heavy part
-LEVELS = {"search": [], "agent": ["--agent"], "judge": ["--agent", "--judge"]}  # what the button can start, as options of `python -m evals`
+LEVELS = {"search": [], "agent": ["--agent"], "judge": ["--agent", "--judge"], "followups": ["--agent", "--followups"]}  # what a button can start, as options of `python -m evals`
 NOTE = "started from the Staff Portal"
+DRAFT_NOTE = "draft test from Agent Studio"
+DRAFT_FILE = "draft.json"  # the unpublished Agent Studio changes a test is trying
 STALE_AFTER = timedelta(minutes=10)  # a "running" note with no news for this long is not a run (the same number as evals/status.py)
 SHOWN_FOR = timedelta(hours=1)  # how long the page keeps saying how the last run ended
 STATUS_FILE, LOG_FILE = "status.json", "last-run.log"
@@ -289,18 +291,24 @@ def sync() -> dict:
     return {"ok": done.returncode == 0, "message": said[-300:] or ("Copied." if done.returncode == 0 else "Copying failed. See the server log.")}
 
 
-def start(level: str) -> dict:
+def start(level: str, draft: dict | None = None) -> dict:
     """Start the evaluation tool as its own process and return the status. Raises EvalError: 503 when the tool is not installed with this server,
-    409 when a run is going already (every run spends tokens, so only one goes at a time), 500 when the process could not be started."""
+    409 when a run is going already (every run spends tokens, so only one goes at a time), 500 when the process could not be started.
+    draft = unpublished Agent Studio changes the run tries (app/studio.py), so nothing is published."""
     global _child, _launched
     _installed()
     with _starting:
         if status()["state"] == "running":
             raise EvalError(409, "An evaluation is already running. Wait for it to finish.")
         folder = get_settings().eval_dir
-        command = [sys.executable, "-m", "evals", *LEVELS[level], "--note", NOTE]
+        note = NOTE if draft is None else DRAFT_NOTE
+        command = [sys.executable, "-m", "evals", *LEVELS[level], "--note", note]
         try:
             folder.mkdir(parents=True, exist_ok=True)
+            if draft is not None:
+                path = (folder / DRAFT_FILE).resolve()
+                path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+                command += ["--draft", str(path)]
             (folder / STATUS_FILE).unlink(missing_ok=True)  # how the last run ended: this one is about to begin
             with open(folder / LOG_FILE, "wb") as log:
                 _child = subprocess.Popen(
@@ -315,5 +323,60 @@ def start(level: str) -> dict:
         except OSError as exc:
             _child = None
             raise EvalError(500, f"The evaluation could not be started ({type(exc).__name__}).") from exc
-        _launched = {"kind": "retrieval" if level == "search" else "agent", "judge": level == "judge", "at": datetime.now(timezone.utc)}
+        _launched = {"kind": "retrieval" if level == "search" else "agent", "judge": level == "judge", "note": note, "at": datetime.now(timezone.utc)}
         return status()
+
+
+# ---- testing an Agent Studio draft --------------------------------------------------------------------------------------------
+
+
+def _tested(run: dict) -> list:
+    """What a draft test tried, as the settings' names. Empty for a run of the published settings."""
+    return _part(_part(run.get("config"), dict, {}).get("draft"), list, [])
+
+
+def _results(run: dict) -> dict[str, bool]:
+    """{question id: did it do what it should}, by the rule of the Evaluation page's "questions to look at"."""
+    found = {}
+    for case in _part(run.get("cases"), list, []):
+        if isinstance(case, dict) and isinstance(case.get("id"), str):
+            judge = _part(case.get("judge"), dict, {})
+            found[case["id"]] = case.get("recall") == 1 if run["kind"] == "retrieval" else bool(case.get("ok")) and not judge.get("hallucinated")
+    return found
+
+
+def draft_test() -> dict | None:
+    """The newest test of a draft saved on this computer, beside the newest run of published settings of the same kind that asked the same
+    questions: which got worse and which got better. None when no draft has been tested."""
+    saved = _saved()
+    newest = next(((run_id, run) for run_id, run in saved if _tested(run)), None)
+    if newest is None:
+        return None
+    run_id, run = newest
+    now = _results(run)
+    before = next((r for _, r in saved if not _tested(r) and r["kind"] == run["kind"] and now.keys() & _results(r).keys()), None)
+    published = None
+    if before is not None:
+        then = _results(before)
+        both = sorted(now.keys() & then.keys())
+        published = {
+            "started_at": before["started_at"],
+            "version": _part(before.get("config"), dict, {}).get("settings_version", 0),
+            "scores": _part(before.get("scores"), dict, {}),
+            "compared": len(both),
+            "passed": sum(then[i] for i in both),
+            "worse": [i for i in both if then[i] and not now[i]],
+            "better": [i for i in both if now[i] and not then[i]],
+        }
+    return {
+        "id": run_id,
+        "kind": run["kind"],
+        "started_at": run["started_at"],
+        "tested": _tested(run),
+        "stopped": _part(run.get("stopped"), str, None),
+        "scores": _part(run.get("scores"), dict, {}),
+        "questions": len(now),
+        "passed": sum(now.values()),
+        "failed": [i for i, fine in now.items() if not fine],
+        "published": published,
+    }

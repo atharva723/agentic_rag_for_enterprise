@@ -250,4 +250,22 @@ const named = (node, tag) => node.children.filter((child) => child.tag === tag);
   for (const none of [[], [{ at: "2026-06-01T10:00:00Z", value: null }]]) assert.strictEqual(portal.trend(none, { name: "Recall" }).attrs["aria-label"], "Recall: no runs yet.");
   const gaps = portal.trend([{ at: "2026-06-01T10:00:00Z", value: undefined }, { at: "2026-06-02T10:00:00Z", value: NaN }, { at: "2026-06-03T10:00:00Z", value: 0.5 }], { name: "Recall" });
   assert.strictEqual(gaps.attrs["aria-label"], "Recall over 1 run: 0.50 at first, 0.50 now.", "a value that is not a number is not a run");
+
+  // ---- the Agent Studio's map: where the steps go, and the path one question took ----
+  const studio = source("staff/studio/studio.js");
+  new vm.Script(studio); // the whole file parses: the two functions below are cut out of it, so they alone would not show a broken page
+  const [arrange, trail] = ["arrange", "trail"].map((name) => vm.runInContext(`(${studio.match(new RegExp(`^function ${name}\\b[\\s\\S]*?^}`, "m"))[0]})`, sandbox));
+  const flow = "__start__>route_question route_question>answer_direct route_question>retrieve_kb retrieve_kb>grade_evidence grade_evidence>fallback_answer grade_evidence>generate_answer grade_evidence>rewrite_query grade_evidence>search_web search_web>grade_evidence rewrite_query>retrieve_kb answer_direct>__end__ generate_answer>__end__ fallback_answer>__end__";
+  const layout = arrange(flow.split(" ").map((pair) => ({ from: pair.split(">")[0], to: pair.split(">")[1] }))); // the arrows of app/agent/graph.py
+  same(layout.rows, [["__start__"], ["route_question"], ["retrieve_kb", "answer_direct"], ["grade_evidence"], ["rewrite_query", "search_web", "generate_answer", "fallback_answer"], ["__end__"]]);
+  same([...layout.back].sort(), ["rewrite_query>retrieve_kb", "search_web>grade_evidence"], "the two retries");
+
+  const took = (names) => names.split(" ").map((step) => ({ step }));
+  const answered = trail({ outcome: "company_docs", steps: took("route_question retrieve_kb grade_evidence rewrite_query retrieve_kb grade_evidence generate_answer") });
+  assert.ok(["__start__>route_question", "rewrite_query>retrieve_kb", "generate_answer>__end__"].every((arrow) => answered.used.has(arrow)));
+  same(answered.visits.get("retrieve_kb"), [2, 5], "a step visited twice keeps both turns");
+  const broke = trail({ outcome: "error", steps: [...took("route_question"), { step: "retrieve_kb", failed: true }] });
+  same([...broke.used], ["__start__>route_question", "route_question>retrieve_kb"], "a failed question never reaches the end");
+  same([...broke.failed], ["retrieve_kb"]);
+  same([...trail(null).used], []);
 })().catch((error) => { console.error(error.stack || error.message); process.exit(1); });

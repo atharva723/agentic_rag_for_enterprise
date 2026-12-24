@@ -9,6 +9,7 @@ from functools import lru_cache
 from langchain_core.documents import Document
 from pinecone import Pinecone, ServerlessSpec
 
+from app import studio
 from app.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -249,10 +250,10 @@ def warm_up() -> None:
 
 
 def search(query: str, k: int | None = None) -> list[Document]:
-    """Return the k most similar chunks (default: settings.top_k). Each has a "score" in its metadata."""
+    """Return the k most similar chunks (default: top_k, as published on the Agent Studio page or set in .env). Each has a "score" in its metadata."""
     s = get_settings()
     result = _index().query(
-        vector=embed([query], query=True)[0], top_k=k or s.top_k, namespace=s.pinecone_namespace, include_metadata=True
+        vector=embed([query], query=True)[0], top_k=k or studio.value("top_k"), namespace=s.pinecone_namespace, include_metadata=True
     )
     docs = []
     for match in result.matches:

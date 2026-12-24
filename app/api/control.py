@@ -1,14 +1,15 @@
-"""The staff portal's data: what the Overview, Sessions, Knowledge Base, Evaluation and System Health pages show. Every route needs the
-X-Admin-Key header. They only read, except the ones that start an evaluation, copy evaluation runs to Supabase and mark a question as reviewed."""
+"""The staff portal's data: what the Overview, Sessions, Knowledge Base, Agent Studio, Evaluation and System Health pages show. Every route needs
+the X-Admin-Key header. They only read, except the ones that publish Agent Studio settings, start an evaluation (also to test a draft), copy
+evaluation runs to Supabase and mark a question as reviewed."""
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app import audit
+from app import audit, studio
 from app.api.admin import require_admin
-from app.control import evalruns, failures, kb, people, runs, sessions, system
+from app.control import agent_map, evalruns, failures, kb, people, runs, sessions, system
 
 router = APIRouter(prefix="/staff", dependencies=[Depends(require_admin)])
 
@@ -82,6 +83,73 @@ def review(body: Review, run_id: int = Path(ge=1)):
     if not audit.set_reviewed(run_id, body.reviewed):
         raise HTTPException(status_code=404, detail="No such execution")
     return {"id": run_id, "reviewed": body.reviewed}
+
+
+@router.get("/agent")
+def agent():
+    """The Agent Studio page: the agent's steps and arrows, what each step is told and asks (the live settings), and the published versions."""
+    return agent_map.agent_map()
+
+
+class Publish(BaseModel):
+    base: int = Field(ge=0)  # the version the person was editing
+    changes: dict[str, str | int | bool] = Field(min_length=1, max_length=50)  # {setting: new value}, see app/studio.py
+
+
+class TestDraft(Publish):
+    level: Literal["search", "agent", "judge", "followups"]
+
+
+class Restore(BaseModel):
+    base: int = Field(ge=0)
+    version: int = Field(ge=0)  # 0 = the code's own settings
+
+
+def _studio(make):
+    """make(), with app/studio.py's refusals turned into replies in plain words."""
+    try:
+        return make()
+    except studio.Conflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="No such version") from exc
+
+
+@router.post("/agent/publish")
+def publish_settings(body: Publish):
+    """Make the changes a new version, live from the next question. 409 when another version was published since `base`, 422 (in plain words)
+    when a value cannot be used, such as a prompt that lost a safety line or a blank."""
+    return {"version": _studio(lambda: studio.publish(body.base, body.changes))}
+
+
+@router.post("/agent/restore")
+def restore_settings(body: Restore):
+    """Make an earlier version live again, as a new version (history is never rewritten)."""
+    return {"version": _studio(lambda: studio.restore(body.base, body.version))}
+
+
+@router.post("/agent/test", status_code=202)
+def test_draft(body: TestDraft):
+    """Run an evaluation with the changes, without publishing them, as `python -m evals --draft` in a process of its own. The checks and their
+    costs are the Evaluation page's, and `followups` asks the follow-up questions (about 35,000 tokens). Returns the status; refuses like publish,
+    with 409 while a run goes and 422 for a search check of changes it cannot measure."""
+    changes = _studio(lambda: studio.draft(body.base, body.changes))
+    if body.level == "search" and "top_k" not in changes:
+        raise HTTPException(status_code=422, detail="The search check only measures the results per search, so it cannot test these changes. Choose an agent check.")
+    try:
+        return evalruns.start(body.level, draft=changes)
+    except evalruns.EvalError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.get("/agent/test")
+def draft_test():
+    """How the run in progress is going (`draft` says whether it is a draft test) and the newest draft test beside the published settings:
+    `{"status", "draft", "result"}`, where `result` is null until a draft has been tested."""
+    state = evalruns.status()
+    return {"status": state, "draft": state["note"] == evalruns.DRAFT_NOTE, "result": evalruns.draft_test()}
 
 
 @router.get("/users")

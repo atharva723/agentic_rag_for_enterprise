@@ -353,7 +353,7 @@ def test_the_detail_has_exactly_the_fields_the_page_uses_and_nothing_internal():
     detail = runs.execution(add("q"))
     assert set(detail) == {
         "id", "created_at", "question", "source_used", "status", "outcome", "latency_ms", "tokens", "user_id", "web", "reviewed", "flags",
-        "conversation_id", "error", "tokens_by_model", "trace", "steps", "decision", "evidence", "citations", "recorded",
+        "conversation_id", "error", "tokens_by_model", "trace", "steps", "decision", "evidence", "citations", "config_version", "recorded",
     }  # fmt: skip
 
 

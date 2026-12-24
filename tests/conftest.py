@@ -73,14 +73,22 @@ def rate_limits_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def audit_stays_on_this_machine(monkeypatch):
+def audit_stays_on_this_machine(monkeypatch, tmp_path):
     """Audit records are copied to Supabase in the background when the secret key is set, and a developer's .env has one. No test may ever do
     that for real, so copying is off and the background worker never starts. The tests of the copying (test_audit_sync.py) turn it on
-    themselves, against a fake Supabase."""
+    themselves, against a fake Supabase. Nor may a test write into the real data/audit.db."""
+    monkeypatch.setattr(get_settings(), "audit_db", tmp_path / "log" / "audit.db")
     monkeypatch.setattr(get_settings(), "audit_sync", False)
     monkeypatch.setattr(audit, "BACKGROUND", False)
     monkeypatch.setattr(get_settings(), "supabase_secret_key", "")  # nor may one read real chats or emails (the Staff Portal does, with this key)
     staff_reads.forget()
+
+
+@pytest.fixture(autouse=True)
+def studio_versions_stay_in_the_test(monkeypatch, tmp_path):
+    """Every test starts with nothing published on the Agent Studio page, so a developer's own versions never change what a test sees,
+    and a test never writes into the real data/studio.db."""
+    monkeypatch.setattr(get_settings(), "studio_db", tmp_path / "studio" / "studio.db")
 
 
 def fake_embed(texts, *, query=False):

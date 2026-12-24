@@ -6,6 +6,7 @@ from typing import Callable, Literal
 from langchain_core.callbacks import get_usage_metadata_callback
 from langgraph.graph import END, START, StateGraph
 
+from app import studio
 from app.agent import memory, progress
 from app.agent.nodes.answerer import answer_direct, fallback_answer, generate_answer
 from app.agent.nodes.grader import grade_evidence
@@ -13,7 +14,6 @@ from app.agent.nodes.retriever import retrieve_kb, search_web
 from app.agent.nodes.rewriter import rewrite_query
 from app.agent.nodes.router import route_question
 from app.agent.state import AgentState
-from app.config import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ def after_grade(state: AgentState) -> Literal["generate_answer", "search_web", "
         return "generate_answer"
     if state["source_used"] == "private_kb" and state["public"]:
         return "search_web"  # the KB was weak and public pages could help: try the web
-    if state["retries"] < get_settings().max_retries:
+    if state["retries"] < studio.value("max_retries"):
         return "rewrite_query"  # still weak: rewrite once, then search the KB again
     return "fallback_answer"  # out of retries: answer as best we can, and say so
 
@@ -98,21 +98,23 @@ def ask(question: str, history: list[dict] | None = None, on_step: Callable[[dic
     then be used even for a question the router judged company-only (see route_question). The search text is still the router's cleaned one.
 
     result["tokens"] says how many LLM tokens each model used for this question. It is also logged, so you can watch the free budget.
+
+    The prompts, models and numbers are the ones published on the Agent Studio page (app/studio.py), the same from start to end.
     """
-    start = {
-        "question": question,
-        "history": memory.recent(history),
-        "query": question,
-        "also": "",
-        "public": False,
-        "also_public": False,
-        "web_allowed": web,
-        "retries": 0,
-        "docs": [],
-        "citations": [],
-        "trace": [],
-    }
-    with get_usage_metadata_callback() as usage:
+    with studio.pinned(), get_usage_metadata_callback() as usage:
+        start = {
+            "question": question,
+            "history": memory.recent(history),
+            "query": question,
+            "also": "",
+            "public": False,
+            "also_public": False,
+            "web_allowed": web,
+            "retries": 0,
+            "docs": [],
+            "citations": [],
+            "trace": [],
+        }
         result = _graph().invoke(start) if on_step is None else _invoke_with_progress(start, on_step)
     result["tokens"] = {model: counts["total_tokens"] for model, counts in usage.usage_metadata.items()}
     log.info("Tokens used: %s", result["tokens"] or "none")

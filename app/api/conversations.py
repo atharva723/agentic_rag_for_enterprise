@@ -8,12 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
+from app import studio
 from app.api.account import current_user
 from app.api.chat import run_agent
 from app.api.limits import allow_question, allow_requests, refund_question
 from app.api.streaming import stream
 from app.audit import Run
-from app.config import get_settings
 from app.supabase import conversations as chats
 from app.supabase.auth import User
 from app.supabase.conversations import ChatStoreError
@@ -105,7 +105,7 @@ def open_chat(user: User, chat_id: UUID) -> tuple[str, dict | None, list[str]]:
     nothing. Returns (the chat id, the chat or None when it could not be read, warnings)."""
     chat_key, warnings = str(chat_id), []
     try:
-        chat = chats.get_chat(user, chat_key, last=2 * max(get_settings().memory_turns, 1) + 2)  # the agent reads the last few pairs. A little extra covers an odd start
+        chat = chats.get_chat(user, chat_key, last=2 * max(studio.value("memory_turns"), 1) + 2)  # the agent reads the last few pairs. A little extra covers an odd start
     except ChatStoreError as exc:
         if exc.status == 401:
             raise failure(exc) from exc

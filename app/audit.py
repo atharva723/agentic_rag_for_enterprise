@@ -25,6 +25,7 @@ import uuid
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
+from app import studio
 from app.config import get_settings
 from app.supabase import audit_store
 from app.supabase.conversations import MAX_CONTENT
@@ -146,7 +147,7 @@ def prune() -> int:
 def _dump_detail(detail: dict) -> str:
     text = _dump(detail)
     if len(text) > MAX_DETAIL:  # an unusually big run: keep the path and the decision, drop the bulky parts
-        text = _dump({key: value for key, value in detail.items() if key in ("steps", "decision")})
+        text = _dump({key: value for key, value in detail.items() if key in ("steps", "decision", "config_version")})
     return text
 
 
@@ -238,6 +239,7 @@ class Run:
     def __init__(self, question: str, user_id: str | None = None, conversation_id: str | None = None, web: bool = False, clock=time.perf_counter):
         self.question, self.user_id, self.conversation_id, self.web, self.clock = question, user_id, conversation_id, web, clock
         self.began = clock()
+        self.version = studio.current()["version"]  # which Agent Studio version answered it (0 = none published)
         self.steps: list[dict] = []
         self.running: dict[str, float] = {}  # steps that have started and not finished: name -> when
 
@@ -291,6 +293,8 @@ class Run:
 
     def _write(self, status, source_used, trace, latency_ms, tokens, detail, error, answer=None) -> None:
         try:
+            if self.version:
+                detail = {**(detail or {}), "config_version": self.version}
             write_audit(
                 self.question, source_used, trace, self.user_id, self.conversation_id,
                 status=status, latency_ms=latency_ms, tokens=tokens, detail=detail, error=error, web=self.web, answer=answer,

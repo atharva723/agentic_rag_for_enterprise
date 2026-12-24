@@ -4,6 +4,7 @@ from datetime import date
 
 from langchain_core.documents import Document
 
+from app import studio
 from app.agent import llm, prompts
 from app.agent.state import AgentState, asked
 
@@ -48,8 +49,8 @@ def _plain(text: str) -> str:
     return text.replace("`", "")
 
 
-def _reply(prompt: str, *, fast: bool = False) -> str:
-    text = _plain(str(llm.get_llm(fast=fast).invoke(prompt).content).strip())
+def _reply(prompt: str, step: str) -> str:
+    text = _plain(str(llm.writer(fast=studio.fast(step)).invoke(prompt).content).strip())
     return text or "The assistant sent an empty reply. Please ask again."
 
 
@@ -69,9 +70,9 @@ def generate_answer(state: AgentState) -> dict:
     """
     question = asked(state)
     web = state["source_used"] == "web_search"
-    extra = prompts.WEB_RULE.format(today=date.today().isoformat()) if web else ""  # the model cannot know the date, so a stale page would look current
-    prompt = prompts.ANSWER.format(question=question, evidence=prompts.format_evidence(state["docs"]), extra=extra)
-    answer = _reply(prompt)
+    extra = studio.value("WEB_RULE").format(today=date.today().isoformat()) if web else ""  # the model cannot know the date, so a stale page would look current
+    prompt = studio.value("ANSWER").format(question=question, evidence=prompts.format_evidence(state["docs"]), extra=extra)
+    answer = _reply(prompt, "generate_answer")
     if web:
         notices = [WEB_NOTICE, _age_warning(question, state["docs"])]
         answer = "\n\n".join([n for n in notices if n] + [answer])
@@ -85,7 +86,7 @@ def generate_answer(state: AgentState) -> dict:
 def answer_direct(state: AgentState) -> dict:
     """Reads: question (restated, for a follow-up). Writes: answer, source_used="direct", trace. Plain chat, no search."""
     return {
-        "answer": _reply(prompts.DIRECT.format(question=asked(state)), fast=True),
+        "answer": _reply(studio.value("DIRECT").format(question=asked(state)), "answer_direct"),
         "source_used": "direct",
         "trace": ["Direct answer (no search)"],
     }
@@ -97,7 +98,7 @@ def fallback_answer(state: AgentState) -> dict:
     Best-effort reply that always starts with a notice that the evidence was too weak. No sources are cited.
     The notice only mentions the web if the web could have helped (and was searched).
     """
-    body = _reply(prompts.FALLBACK.format(question=asked(state)))
+    body = _reply(studio.value("FALLBACK").format(question=asked(state)), "fallback_answer")
     notice = FALLBACK_NOTICE if state["public"] else COMPANY_ONLY_NOTICE
     return {
         "answer": f"{notice}\n\n{body}",

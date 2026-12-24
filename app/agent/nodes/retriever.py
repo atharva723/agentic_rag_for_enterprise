@@ -4,8 +4,8 @@ from itertools import zip_longest
 
 from langchain_core.documents import Document
 
+from app import studio
 from app.agent.state import AgentState
-from app.config import get_settings
 from app.rag import store
 from app.tools import web_search
 from app.tools.web_search import WebSearchError
@@ -31,7 +31,7 @@ def retrieve_kb(state: AgentState) -> dict:
     """
     docs = store.search(state["query"])
     if state["also"]:
-        docs = _merge(docs, store.search(state["also"]), get_settings().top_k + 2)
+        docs = _merge(docs, store.search(state["also"]), studio.value("top_k") + 2)
     return {"docs": docs, "source_used": "private_kb", "trace": [f"Private KB retrieval → {len(docs)} chunks"]}
 
 
@@ -45,7 +45,7 @@ def search_web(state: AgentState) -> dict:
     try:
         docs = web_search.search(state["query"])
         if state["also_public"]:
-            docs = _merge(docs, web_search.search(state["also"]), get_settings().top_k + 2)
+            docs = _merge(docs, web_search.search(state["also"]), studio.value("top_k") + 2)
         line = f"Web search → {len(docs)} results"
     except WebSearchError as exc:
         log.warning("Web search failed: %s", exc)

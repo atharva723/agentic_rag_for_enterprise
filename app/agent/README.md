@@ -6,7 +6,7 @@ The brain. One question goes in, one answer comes out.
 - `progress.py` - the plain-words status line for each step while it runs ("Searching the company documents…", "Not enough in the company documents, searching the public web…"), and the shape of the two events `on_step` gets. This is the file to edit to change that wording.
 - `state.py` - the shared notes every step reads and writes (question, evidence, grade, answer, decision path), and the shape of each LLM decision.
 - `memory.py` - short-term memory: keeps the last few exchanges of one chat (`MEMORY_TURNS`), each cut short. Nothing is stored.
-- `prompts.py` - every instruction we send to the LLM, and how evidence and earlier messages are shown to it.
+- `prompts.py` - every instruction we send to the LLM, and how evidence and earlier messages are shown to it. Staff can publish their own wording on the Agent Studio page (`app/studio.py`), which then wins. `LOCKED` lists the safety lines such wording must keep.
 - `llm.py` - the one place that creates the LLM (Groq). `get_llm()` gives the answer model, `get_llm(fast=True)` the fast one, and `decide()` asks a model for a small decision (the fast one unless told otherwise).
 - `nodes/` - the steps themselves, one small file per job.
 

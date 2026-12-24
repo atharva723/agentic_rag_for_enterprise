@@ -190,9 +190,9 @@ dialog.sheet table.runs { min-width: 760px; } /* a list of questions inside a wi
   .portal-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 960px) {
-  /* The brand, five menu links and a button need about 900px: below that, the menu of the staff pages gets a row of its own.
-     The login page has no menu, so its header stays as it is. */
+@media (max-width: 1280px) {
+  /* Below the width where base.css gives the menu a full row (1280px), let the header wrap so it really gets one: the brand and the button
+     share the first row. The login page has no menu, so its header stays as it is. */
   .page-header-inner:has(.page-nav) { height: auto; flex-wrap: wrap; align-items: center; row-gap: 6px; padding: 8px 16px; }
   .page-left { display: contents; } /* the brand and the menu become flex items of the header, so the menu can take a row of its own */
   .page-right { order: 2; }

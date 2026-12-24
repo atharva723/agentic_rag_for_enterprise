@@ -6,6 +6,7 @@ from typing import TypeVar
 from langchain_core.exceptions import OutputParserException
 from pydantic import BaseModel, ValidationError
 
+from app import studio
 from app.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,21 @@ def get_llm(fast: bool = False):
     )
 
 
+def _or_other(fast: bool, build):
+    """build(model) for the model asked for. With the Agent Studio switch on, a model over its limit hands the call to the other one."""
+    first = build(get_llm(fast=fast))
+    if not studio.value("fallback_model"):
+        return first
+    from groq import RateLimitError
+
+    return first.with_fallbacks([build(get_llm(fast=not fast))], exceptions_to_handle=(RateLimitError,))
+
+
+def writer(fast: bool = False):
+    """The model that writes text."""
+    return _or_other(fast, lambda model: model)
+
+
 def decide(schema: type[T], prompt: str, default: T, *, fast: bool = True) -> T:
     """Ask a model for a small decision as strict JSON. If its reply cannot be read, return the safe `default`.
 
@@ -40,7 +56,7 @@ def decide(schema: type[T], prompt: str, default: T, *, fast: bool = True) -> T:
     """
     from groq import BadRequestError  # the provider's own error type, so it is imported here with the rest of the Groq code
 
-    model = get_llm(fast=fast).with_structured_output(schema, method="json_schema", strict=True)
+    model = _or_other(fast, lambda llm: llm.with_structured_output(schema, method="json_schema", strict=True))
     try:
         return model.invoke(prompt)
     except (OutputParserException, ValidationError) as exc:

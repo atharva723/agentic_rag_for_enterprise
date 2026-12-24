@@ -1,5 +1,5 @@
-// Shared by the staff portal pages (Overview, Sessions and one chat, Knowledge Base, Evaluation, System Health): reading the staff routes, and
-// showing numbers, bars, outcomes, the per-day chart, skeletons, the evaluation trends and the health of the services.
+// Shared by the staff portal pages (Overview, Sessions and one chat, Knowledge Base, Agent Studio, Evaluation, System Health): reading the
+// staff routes, and showing numbers, bars, outcomes, the per-day chart, skeletons, the evaluation trends and the health of the services.
 // Needs common.js and staff.js. Text goes in with textContent (el() in common.js), never innerHTML, so a question or a web page cannot inject HTML.
 // Everything is inside `portal`, so the page scripts can use their own names (the scripts of one page share one global space).
 
@@ -35,16 +35,19 @@ const portal = (() => {
     return reply;
   }
 
-  // The viewer's time zone as minutes east of UTC, so the server counts a "day" as the viewer's own day.
-  const zone = () => -new Date().getTimezoneOffset();
-
-  // Mark a question as reviewed (or take the mark off). Like get(), a refused key locks the page.
-  async function review(id, reviewed) {
+  // POST /api/staff/<path> with the admin key. Like get(), a refused key locks the page.
+  async function post(path, body) {
     const headers = { ...adminHeaders(), "Content-Type": "application/json" };
-    const reply = await call(`/api/staff/executions/${id}/review`, { method: "POST", headers, body: JSON.stringify({ reviewed }) }, 30_000);
+    const reply = await call(`/api/staff/${path}`, { method: "POST", headers, body: JSON.stringify(body) }, 30_000);
     if (reply.status === 401) staff.lock("The admin key was not accepted. Enter it again to carry on.");
     return reply;
   }
+
+  // The viewer's time zone as minutes east of UTC, so the server counts a "day" as the viewer's own day.
+  const zone = () => -new Date().getTimezoneOffset();
+
+  // Mark a question as reviewed (or take the mark off).
+  const review = (id, reviewed) => post(`executions/${id}/review`, { reviewed });
 
   const number = (n) => (Number.isFinite(n) ? n.toLocaleString() : "–");
   const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
@@ -309,5 +312,5 @@ const portal = (() => {
     return box;
   }
 
-  return { get, review, zone, number, percent, short, duration, dayName, sourceName, stepName, viewUrl, pill, userName, userChip, row, skeleton, skeletonRows, section, facts, bars, chart, dot, stateWord, summary, strip, service, ago, score, delta, trend };
+  return { get, post, review, zone, number, percent, short, duration, dayName, sourceName, stepName, viewUrl, pill, userName, userChip, row, skeleton, skeletonRows, section, facts, bars, chart, dot, stateWord, summary, strip, service, ago, score, delta, trend };
 })();

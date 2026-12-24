@@ -18,6 +18,7 @@ python -m evals --agent --judge          the same, and an AI judge scores each a
 python -m evals --agent --all            all 33 questions (a big bite out of the free daily budget)
 python -m evals --agent --followups      the 11 follow-up questions (about 35,000 tokens)
 python -m evals --agent --budget 20000   stop before any one model could go over 20,000 tokens
+python -m evals --agent --draft d.json   try unpublished Agent Studio changes, such as {"top_k": 6}, without publishing them
 python -m evals --note "chunk size 800"  a label saved with the run, to remember what you changed
 python -m evals --no-save                print the scores and save nothing
 python -m evals --no-sync                save the run here, and do not copy it to Supabase
@@ -76,6 +77,8 @@ Each run is saved as one file, `data/evals/<kind>-<start time>.json` (`retrieval
 When copying is on (`AUDIT_SYNC` is `True` and there is a secret key), every run is also copied to the Supabase table `eval_runs`, so the history survives a lost folder. Create the table once with [`supabase/eval_schema.sql`](../supabase/eval_schema.sql). Without the table, nothing breaks: the files stay, and the next run (or `python -m evals --sync`) copies what is missing.
 
 The Staff Portal's **Evaluation** page reads that table (or the files, when the table cannot be used) and shows the latest scores, how each one moved since the run before, a small chart per score over time, and every run with its questions. It never writes a run.
+
+A run made with `--draft` (the **Test draft** button on the Agent Studio page) records what it tried in `config.draft`. The Evaluation page lists it as "not published" and leaves it out of the scores and charts, and the Agent Studio page compares it with the newest run of the published settings on the same questions.
 
 ## One run at a time
 

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
+from app import studio
 from app.config import ROOT, get_settings
 from app.control import evalruns
 from app.main import app
@@ -558,6 +559,52 @@ def test_no_reply_holds_a_key(eval_table, popen, monkeypatch):
     replies = [client.get("/api/staff/evals", headers=headers), client.get("/api/staff/evals/status", headers=headers), client.get(f"/api/staff/evals/{run_id}", headers=headers)]
     replies.append(client.post("/api/staff/evals/run", json={"level": "search"}, headers=headers))
     assert all("SECRET-" not in reply.text for reply in replies)
+
+
+# ---- testing an Agent Studio draft ------------------------------------------------------------------------------------------------
+
+
+def test_a_draft_test_hands_the_tool_the_changes_in_a_file_and_publishes_nothing(popen, results_folder):
+    res = client.post("/api/staff/agent/test", json={"base": 0, "changes": {"max_retries": 2}, "level": "followups"}, headers=ADMIN)
+    assert res.status_code == 202 and res.json()["note"] == evalruns.DRAFT_NOTE
+    ((command, _),) = popen
+    draft = results_folder / "draft.json"
+    assert command == [sys.executable, "-m", "evals", "--agent", "--followups", "--note", evalruns.DRAFT_NOTE, "--draft", str(draft.resolve())]
+    assert json.loads(draft.read_text(encoding="utf-8")) == {"max_retries": 2} and studio.current()["version"] == 0
+    assert evalruns.runs()["items"] == []  # the draft file is not a run
+
+
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        ({"base": 0, "changes": {"max_retries": 2}, "level": "search"}, 422),  # the search check cannot measure it
+        ({"base": 0, "changes": {"DIRECT": "Say anything."}, "level": "agent"}, 422),  # refused like a publish
+        ({"base": 0, "changes": {"top_k": 4}, "level": "agent"}, 422),  # nothing different
+        ({"base": 3, "changes": {"top_k": 6}, "level": "agent"}, 409),  # published since
+    ],
+)
+def test_a_draft_that_cannot_be_tested_fairly_is_refused_and_nothing_starts(popen, body, status):
+    assert client.post("/api/staff/agent/test", json=body, headers=ADMIN).status_code == status and popen == []
+
+
+def test_the_draft_routes_need_the_admin_key(popen):
+    assert client.post("/api/staff/agent/test", json={"base": 0, "changes": {"top_k": 6}, "level": "agent"}).status_code == 401
+    assert client.get("/api/staff/agent/test").status_code == 401 and popen == []
+
+
+def test_a_draft_result_sits_beside_the_published_run_of_the_same_questions():
+    def cases(**answers):
+        return [{"id": qid, "ok": ok} for qid, ok in answers.items()]
+
+    assert client.get("/api/staff/agent/test", headers=ADMIN).json()["result"] is None
+    save(a_run("agent", day=1, cases=cases(Q01=True, Q02=False, Q03=True)))
+    save(a_run("agent", day=2, cases=cases(F01=True)))  # other questions (a follow-up run): not compared
+    drafted = [*cases(Q02=True), {"id": "Q01", "ok": True, "judge": {"hallucinated": True}}]  # a made-up answer does not count as passed
+    save(a_run("agent", day=3, cases=drafted, config={"draft": ["Rewrites allowed"]}))
+    result = client.get("/api/staff/agent/test", headers=ADMIN).json()["result"]
+    assert (result["tested"], result["passed"], result["questions"], result["failed"]) == (["Rewrites allowed"], 1, 2, ["Q01"])
+    published = result["published"]
+    assert (published["compared"], published["passed"], published["worse"], published["better"]) == (2, 1, ["Q01"], ["Q02"])
 
 
 # ---- the two sides stay apart -----------------------------------------------------------------------------------------------------

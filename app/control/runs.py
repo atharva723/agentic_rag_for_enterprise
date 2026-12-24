@@ -300,5 +300,6 @@ def execution(run_id: int) -> dict | None:
         "decision": _part(detail, "decision", dict),
         "evidence": _part(detail, "evidence", list),
         "citations": _part(detail, "citations", list),
+        "config_version": _part(detail, "config_version", int),  # the Agent Studio version that answered it, 0 = none published
         "recorded": bool(detail) or row["latency_ms"] is not None,
     }

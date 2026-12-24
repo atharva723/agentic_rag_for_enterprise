@@ -18,7 +18,7 @@ client = TestClient(app)
 ADMIN = {"X-Admin-Key": "secret"}
 UI = ROOT / "ui"
 LOCAL_LINK = re.compile(r'(?:href|src)="(?!https?:|//|#|data:|mailto:)([^"#?]+)')  # a page, script, style or image on this site
-STAFF = ("overview", "sessions", "kb", "evals", "health")  # the menu pages: each is ui/staff/<name>/ with an index.html and <name>.js
+STAFF = ("overview", "sessions", "kb", "studio", "evals", "health")  # the menu pages: each is ui/staff/<name>/ with an index.html and <name>.js
 CHAT_VIEW = "sessions/view"  # one chat in full: a page of its own, under Sessions in the menu
 STAFF_PAGES = {**{name: f"{name}.js" for name in STAFF}, CHAT_VIEW: "view.js"}  # each staff page and its own script
 FOLDERS = ("landing", "login", "chat", *(f"staff/{name}" for name in STAFF_PAGES))  # every page is a folder of ui/ with an index.html in it
@@ -182,7 +182,7 @@ def test_every_staff_page_has_the_same_menu_and_marks_only_itself():
         current = "sessions" if name == CHAT_VIEW else name
         assert [href for href, attrs, _ in links if 'aria-current="page"' in attrs] == [f"/staff/{current}/"], name
     assert len({tuple(menu) for menu in menus.values()}) == 1
-    assert [label for _, label in menus["kb"]] == ["Overview", "Sessions", "Knowledge Base", "Evaluation", "Health"]
+    assert [label for _, label in menus["kb"]] == ["Overview", "Sessions", "Knowledge Base", "Agent Studio", "Evaluation", "Health"]
     assert [href for href, _ in menus["kb"]] == [f"/staff/{name}/" for name in STAFF]  # the menu is in the order of the pages
 
 
@@ -211,7 +211,7 @@ def test_every_staff_route_a_page_script_asks_for_exists_and_every_page_a_script
     asked = set()
     for name, own in STAFF_PAGES.items():
         asked |= set(re.findall(r"portal\.get\(\s*[`\"']([a-z]+)", (UI / "staff" / name / own).read_text(encoding="utf-8")))
-    assert asked == {"overview", "health", "sessions", "executions", "failures", "users", "kb", "evals"}  # every page asks for its own data
+    assert asked == {"overview", "health", "sessions", "executions", "failures", "users", "kb", "agent", "evals"}  # every page asks for its own data
     for route in sorted(asked):
         assert client.get(f"/api/staff/{route}").status_code == 401, route
     for script in our_scripts():

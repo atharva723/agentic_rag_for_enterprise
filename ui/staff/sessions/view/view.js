@@ -72,6 +72,11 @@ function actionsBlock(run) {
     box.append(add);
   }
   box.append(button("Copy ID", (node) => copy(String(run.id), node), { title: `Execution ${run.id}` }));
+  if (asObjects(run.steps).length) { // no steps recorded, no path to draw
+    const map = el("a", "Show on map", { className: "btn", href: `/staff/studio/?run=${run.id}`, title: "See the path of this question on the workflow map" });
+    map.setAttribute("data-staff", "");
+    box.append(map);
+  }
   return box;
 }
 
@@ -88,6 +93,7 @@ function factsBlock(run) {
       ["Time taken", run.latency_ms == null ? unknown : portal.duration(run.latency_ms)],
       ["Tokens", run.tokens == null ? unknown : `${portal.number(run.tokens)}${used.length ? ` (${used.map(([model, n]) => `${model}: ${portal.number(n)}`).join(", ")})` : ""}`],
       ["Flags", asList(run.flags).length ? flags : null],
+      ["Agent settings", run.config_version ? `Version ${run.config_version}` : "Original"],
     ]),
   );
 }

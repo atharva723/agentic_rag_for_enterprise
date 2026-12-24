@@ -5,6 +5,7 @@
 .pytest_cache
 data/uploads
 data/audit.db
+data/studio.db
 data/evals
 tests
 evals

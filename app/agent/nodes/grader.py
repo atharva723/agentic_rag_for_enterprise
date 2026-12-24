@@ -1,4 +1,5 @@
 """Steps 3 and 6: is the evidence good enough to answer? Used for both KB and web evidence."""
+from app import studio
 from app.agent import llm, prompts
 from app.agent.state import AgentState, EvidenceGrade, asked
 
@@ -11,12 +12,13 @@ def grade_evidence(state: AgentState) -> dict:
         grade = "weak"
         notes.append("nothing found")
     else:
-        prompt = prompts.GRADER.format(
+        prompt = studio.value("GRADER").format(
             question=asked(state),
             evidence=prompts.format_evidence(state["docs"]),
-            extra=prompts.WEB_GRADER_RULE if web else prompts.KB_GRADER_RULE,  # each stage has its own extra rule: live/private data for documents, news for web pages
+            extra=studio.value("WEB_GRADER_RULE" if web else "KB_GRADER_RULE"),  # each stage has its own extra rule: live/private data for documents, news for web pages
         )
-        grade = llm.decide(EvidenceGrade, prompt, EvidenceGrade(grade="weak"), fast=not web).grade  # unsure: weak. Web pages are noisier than our own documents, so the bigger model judges them
+        step = "grade_web" if web else "grade_documents"  # as the code has it, web pages get the bigger model: they are noisier than our own documents
+        grade = llm.decide(EvidenceGrade, prompt, EvidenceGrade(grade="weak"), fast=studio.fast(step)).grade  # unsure: weak
     if grade == "weak" and not web and not state["public"]:
         notes.append("company-only question, so no web search")
     suffix = f" ({', '.join(notes)})" if notes else ""

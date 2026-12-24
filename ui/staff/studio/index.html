@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf9f2">
+  <title>Agentic RAG | Agent Studio</title>
+  <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/staff/staff.css">
+  <link rel="stylesheet" href="/staff/studio/studio.css">
+</head>
+<body class="page gated">
+  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <main class="gate" id="gate" role="status">
+    <img src="/assets/pixel-bot.png" alt="">
+    <h1 id="gate-title">Checking staff access…</h1>
+    <p id="gate-text"></p>
+    <div class="row" id="gate-actions" hidden>
+      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <a class="btn" href="/chat/">Back to Chat</a>
+    </div>
+  </main>
+
+  <header class="page-header">
+    <div class="page-header-inner">
+      <div class="page-left">
+        <a class="page-brand" href="/">
+          <span class="mark"><span class="ms" aria-hidden="true">auto_awesome_motion</span></span>
+          <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
+        </a>
+        <nav class="page-nav" aria-label="Main">
+          <a href="/staff/overview/" data-staff>Overview</a>
+          <a href="/staff/sessions/" data-staff>Sessions</a>
+          <a href="/staff/kb/" data-staff>Knowledge Base</a>
+          <a href="/staff/studio/" data-staff aria-current="page">Agent Studio</a>
+          <a href="/staff/evals/" data-staff>Evaluation</a>
+          <a href="/staff/health/" data-staff>Health</a>
+        </nav>
+      </div>
+      <div class="page-right">
+        <a class="btn btn-strong" href="/chat/"><span class="ms ms-sm" aria-hidden="true">arrow_back</span><span>Return to Chat</span></a>
+        <span class="divider-v"></span>
+        <span class="avatar" aria-hidden="true"><img src="/assets/astronaut.png" alt=""></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div class="page-title">
+      <div class="copy">
+        <h1>Agent Studio</h1>
+        <span class="page-sub">Change how the assistant answers, without a code change</span>
+      </div>
+      <div class="title-actions">
+        <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+      </div>
+    </div>
+
+    <p class="form-note" id="note" role="status" hidden></p>
+
+    <section class="panel safety" aria-labelledby="safety-title">
+      <h2 id="safety-title">Safety handling</h2>
+      <ul>
+        <li><mark class="locked">Highlighted lines are safety rules.</mark> Publish refuses a text that lost one. It cannot stop other wording that argues against them.</li>
+        <li><mark class="blank">{blanks}</mark> are filled in by the app with the question, the evidence and so on. Publish refuses a text that lost one.</li>
+        <li>The web is searched only when the company documents fall short, and only if the AI judges the question public or the person turned Web search on. That judgement can be wrong.</li>
+        <li>A published version answers every new question at once, and anyone with the admin key can publish. Every version is kept on this server, so you can go back.</li>
+        <li>If a later code update adds a safety line or a blank to a prompt, an older edit without it is ignored and the code's own text is used.</li>
+      </ul>
+    </section>
+
+    <section class="panel live-bar" aria-labelledby="live-title">
+      <div>
+        <h2 id="live-title">Live now</h2>
+        <label class="switch"><input type="checkbox" id="fallback" disabled> If a model is over its limit, use the other one</label>
+      </div>
+      <div class="live-actions">
+        <span class="muted-line" id="draft-count" role="status">No unpublished changes</span>
+        <button class="btn btn-soft" id="discard" type="button" aria-disabled="true">Discard</button>
+        <button class="btn btn-primary" id="publish" type="button" aria-disabled="true">Publish</button>
+      </div>
+      <p class="form-note" id="publish-note" role="status" hidden></p>
+    </section>
+
+    <section class="panel test-bar" aria-labelledby="test-title">
+      <h2 id="test-title">Test before you publish</h2>
+      <p class="muted-line">Runs the evaluation with your unpublished changes. Nothing changes for users. It is a sample of questions, so it cannot prove a change is safe.</p>
+      <div class="test-controls">
+        <label class="sr-only" for="test-level">Which check</label>
+        <select class="field" id="test-level">
+          <option value="agent">Agent check: 10 questions, about 30,000 tokens</option>
+          <option value="judge">Agent check + AI judge: about 40,000 tokens</option>
+          <option value="followups">Follow-up check: 11 questions, about 35,000 tokens</option>
+          <option value="search">Search check: free, results per search only</option>
+        </select>
+        <button class="btn" id="test" type="button" aria-disabled="true"><span class="ms ms-sm" aria-hidden="true">science</span><span>Test draft</span></button>
+      </div>
+      <p class="muted-line" id="test-hint"></p>
+      <p class="form-note" id="test-note" role="status" hidden></p>
+      <div id="test-progress"></div>
+      <div id="test-result"></div>
+    </section>
+
+    <div class="studio-grid">
+      <section class="panel" aria-labelledby="map-title">
+        <h2 id="map-title">Workflow map</h2>
+        <p class="muted-line">Pick a step to see and change it. A dashed line is a choice, an amber line is a retry.</p>
+        <label class="path-pick" for="run">Show the path of a question</label>
+        <select class="field" id="run"><option value="">None</option></select>
+        <p class="muted-line" id="path-note" role="status"></p>
+        <div class="map-scroll" id="map"></div>
+      </section>
+      <section class="panel step-panel" id="step" aria-label="The picked step"></section>
+    </div>
+
+    <section class="panel history" aria-labelledby="history-title">
+      <h2 id="history-title">Versions</h2>
+      <p class="muted-line">Newest first. Restore makes an old one live again, as a new version. Nothing is deleted.</p>
+      <ul class="versions" id="versions"></ul>
+    </section>
+  </main>
+
+  <script src="/shared/common.js"></script>
+  <script src="/shared/staff.js"></script>
+  <script src="/staff/portal.js"></script>
+  <script src="/staff/studio/studio.js"></script>
+</body>
+</html>

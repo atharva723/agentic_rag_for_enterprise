@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app import studio
 from app.config import get_settings
 from app.rag import store
 from evals import metrics, report
@@ -25,22 +26,25 @@ def load(name: str) -> dict[str, dict]:
 
 def _start(kind: str, note: str) -> dict:
     """The top of a run: what was run, when, and the settings that decide how good the answers are (so two runs can be compared). No keys."""
-    s = get_settings()
-    return {
+    s, live = get_settings(), studio.live()
+    run = {
         "version": 1,
         "kind": kind,
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "note": note,
         "config": {
             "embedding_model": s.embedding_model,
-            "top_k": s.top_k,
-            "max_retries": s.max_retries,
+            "top_k": live["top_k"],
+            "max_retries": live["max_retries"],
             "groq_model": s.groq_model,
             "groq_fast_model": s.groq_fast_model,
             "index": s.pinecone_index_name,
             "namespace": s.pinecone_namespace,
         },
     }
+    if live["version"]:  # the Agent Studio version that was tested
+        run["config"]["settings_version"] = live["version"]
+    return run
 
 
 def _finish(run: dict, began: float, items: list[dict], cases: list[dict], scores: dict, stopped: str | None) -> dict:

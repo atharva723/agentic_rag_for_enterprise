@@ -41,6 +41,8 @@ const percentOf = (part, whole) => (whole ? (part / whole) * 100 : null);
 
 // ---- what a run is ----
 
+const isDraft = (run) => Array.isArray(run.config?.draft) && run.config.draft.length > 0; // a test of unpublished Agent Studio changes
+const published = () => runs.filter((run) => !isDraft(run)); // the cards and trends show how the assistant is doing, not what a draft would do
 const judged = (run) => run.scores?.judge?.judged > 0;
 const kindName = (run) => (run.kind === "agent" && run.scores?.judge ? "Agent check + AI judge" : (KIND_NAMES[run.kind] ?? String(run.kind)));
 const passed = (run) => percentOf(run.scores?.passed, run.scores?.questions); // the share of questions that broke no rule, in percent
@@ -95,7 +97,7 @@ function since(now, before, digits = 2, unit = "") {
 const from = (run, pick) => (run ? (pick(run) ?? null) : undefined);
 
 function showSearch() {
-  const [now, before] = runs.filter((run) => run.kind === "retrieval");
+  const [now, before] = published().filter((run) => run.kind === "retrieval");
   if (!now) {
     $("search-when").textContent = "Does the search find the right documents?";
     $("search-kpis").replaceChildren(noRunYet("No search check yet", "search"));
@@ -113,7 +115,7 @@ function showSearch() {
 }
 
 function showAgent() {
-  const list = runs.filter((run) => run.kind === "agent");
+  const list = published().filter((run) => run.kind === "agent");
   const [now, before] = list;
   const [markedNow, markedBefore] = list.filter(judged); // the AI judge is optional, so its numbers come from the latest run that used it
   const needJudge = (name) => kpi(name, "–", "Run the agent check with the AI judge");
@@ -152,7 +154,7 @@ const TRENDS = [
 
 function showTrends() {
   const cards = TRENDS.map((spec) => {
-    const points = runs
+    const points = published()
       .filter((run) => run.kind === spec.kind)
       .map((run) => ({ at: run.started_at, value: spec.pick(run) }))
       .filter((point) => Number.isFinite(point.value))
@@ -182,6 +184,7 @@ function makeRow(run) {
   open.addEventListener("click", () => openRun(run.id));
   const sub = el("div", "", { className: "q-sub" });
   if (run.note) sub.append(el("span", run.note));
+  if (isDraft(run)) sub.append(el("span", "not published", { className: "tag", title: "A test of unpublished Agent Studio changes: it is not counted in the scores above" }));
   if (run.synced === false) sub.append(el("span", "only on this computer", { className: "tag", title: "It is not in the history in Supabase yet. Press Sync now to copy it." }));
   const label = el("td", "", { className: "q-cell" });
   label.append(open, sub);
@@ -358,6 +361,8 @@ function detailBlocks(run, listed) {
         ["Judge model", c.judge_model],
         ["Index and namespace", c.index ? `${c.index} / ${c.namespace}` : ""],
         ["Search rewrites allowed", c.max_retries],
+        ["Agent Studio version", c.settings_version ?? "Original"],
+        ["Tested, not published", c.draft?.join(", ")],
       ]),
     ),
   );

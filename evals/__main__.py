@@ -8,6 +8,7 @@
     python -m evals --agent --all           all 33 questions (a big bite out of the free daily Groq budget)
     python -m evals --agent --followups     the 11 follow-up questions, each with the earlier messages of its chat
     python -m evals --agent --budget 20000  stop before a question that could push any one model over this many tokens
+    python -m evals --agent --draft d.json  try unpublished Agent Studio changes ({"setting": value}, see app/studio.py) without publishing them
     python -m evals --note "chunk size 800" a label saved with the run, to remember what you changed
     python -m evals --no-save               print the scores and save nothing
     python -m evals --no-sync               save the run here, and do not copy it to Supabase
@@ -18,8 +19,10 @@ at a time (see status.py). The exit code is 0 when nothing needs a look, and 1 w
 stopped early, another run was going, or the run could not be saved.
 """
 import argparse
+import json
 import sys
 
+from app import studio
 from app.config import get_settings
 from evals import metrics, report, results, runner, status
 
@@ -33,6 +36,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--followups", action="store_true", help="with --agent: the follow-up questions, each with the earlier messages of its chat")
     parser.add_argument("--budget", type=int, help=f"with --agent: the tokens one model may use (default {runner.BUDGET:,})")
     parser.add_argument("--k", type=int, help="without --agent: how many chunks of each search to score (default: top_k from the settings)")
+    parser.add_argument("--draft", metavar="FILE", help="a JSON file of unpublished Agent Studio changes to try, without publishing them")
     parser.add_argument("--note", default="", help="a label saved with the run, for example what you changed")
     parser.add_argument("--no-save", action="store_true", help="print the scores and save nothing")
     parser.add_argument("--no-sync", action="store_true", help="do not copy the run to the Supabase table")
@@ -78,7 +82,7 @@ def _run(args, items: list[dict], lock: status.Note) -> dict:
         judging = " An AI judge scores each answer that was made from evidence." if args.judge else ""
         print(f"Asking the real agent {report.count(len(items), 'question')} (Groq, Pinecone and Tavily).{judging} It stops before a model could pass {budget:,} tokens.\n")
         return runner.agent(items, budget, args.note, args.judge, lock.update)
-    k = args.k or get_settings().top_k
+    k = args.k or studio.value("top_k")
     print(
         f"Searching the knowledge base for {report.count(len(items), 'question')}, scoring the first {report.count(k, 'chunk')} of each. "
         "The first search loads the embedding model, which takes a while.\n"
@@ -101,11 +105,22 @@ def _keep(run: dict, args) -> tuple[bool, str | None]:
     return True, path.stem
 
 
+def _draft(path: str | None, parser) -> dict:
+    """The unpublished settings in the file, checked like a publish."""
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as file:
+            return {name: studio.check(name, value) for name, value in json.load(file).items()}
+    except (OSError, ValueError, AttributeError) as exc:
+        parser.error(f"--draft: {exc}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     if args.sync:
-        if args.ids or args.agent or args.judge or args.all or args.followups or args.budget is not None or args.k is not None or args.note or args.no_save or args.no_sync:
+        if args.ids or args.agent or args.judge or args.all or args.followups or args.budget is not None or args.k is not None or args.draft or args.note or args.no_save or args.no_sync:
             parser.error("--sync copies saved runs to Supabase and runs nothing: use it on its own")
         return 0 if _copy_to_supabase(alone=True) else 1
     if args.agent:
@@ -118,13 +133,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.k is not None and args.k < 1:
         parser.error("--k must be 1 or more")
     items = _questions(args, parser)
+    changes = _draft(args.draft, parser)
 
     lock = status.begin("agent" if args.agent else "retrieval", args.judge, len(items), args.note)
     if lock is None:
         print("Another evaluation is running, so this one was not started (every run spends tokens). Wait for it to finish, or try again in a few minutes.")
         return 1
     try:
-        run = _run(args, items, lock)
+        with studio.pinned(**changes):  # one set of settings for the whole run, even if someone publishes meanwhile
+            run = _run(args, items, lock)
+        if changes:  # marked, so it is never mistaken for how the assistant is doing
+            run["config"]["draft"] = [studio.label(name) for name in changes]
         report.summary(run)
         saved, run_id = _keep(run, args)
     except BaseException as exc:  # a crash or Ctrl-C: the portal should say how it ended, and the lock is let go

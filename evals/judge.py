@@ -14,6 +14,7 @@ whether the answer is "good", which keeps it from simply liking its own style. I
 from langchain_core.callbacks import get_usage_metadata_callback
 from pydantic import BaseModel, Field
 
+from app import studio
 from app.agent import llm, prompts
 from evals.metrics import CRITERIA
 
@@ -66,7 +67,7 @@ def grade(item: dict, result: dict) -> tuple[dict | None, dict[str, int]]:
         evidence=prompts.format_evidence(result["docs"]),
         answer=result["answer"],
     )
-    with get_usage_metadata_callback() as usage:
+    with studio.pinned(fallback_model=False), get_usage_metadata_callback() as usage:  # the judge never changes model: scores from two models do not compare
         verdict = llm.decide(Verdict, prompt, UNREADABLE, fast=False)
     tokens = {model: counts["total_tokens"] for model, counts in usage.usage_metadata.items()}
     if verdict is UNREADABLE:
