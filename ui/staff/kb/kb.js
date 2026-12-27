@@ -72,12 +72,14 @@ function addFiles(list) {
   pump();
 }
 
-function send(file) {
+async function send(file) {
+  const token = await Auth.token(); // "" with the emergency key: nobody is signed in then
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     active.xhr = xhr;
     xhr.open("POST", "/api/ingest");
-    xhr.setRequestHeader("X-Admin-Key", adminKey.get());
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    if (adminKey.get()) xhr.setRequestHeader("X-Admin-Key", adminKey.get());
     xhr.timeout = UPLOAD_TIMEOUT_MS;
     xhr.upload.onprogress = (event) => {
       if (!event.lengthComputable) return;
@@ -106,7 +108,7 @@ function send(file) {
 }
 
 async function pump() {
-  if (active || !queue.length || !adminKey.get()) return; // while the page is locked the files wait, and go on once the key is entered again
+  if (active || !queue.length || document.body.classList.contains("gated")) return; // while the page is locked the files wait
   const { file } = queue.shift();
   active = { name: file.name, file, xhr: null, stage: "Uploading", progress: 0 };
   renderProgress();
@@ -194,7 +196,7 @@ function row(doc, showUpdated) {
   name.append(open, el("small", detailLine(doc)));
   const cell = el("div", "", { className: "doc-cell" });
   cell.append(badge, name);
-  const remove = el("button", "", { type: "button", className: "icon-only danger", title: "Delete from the knowledge base" });
+  const remove = el("button", "", { type: "button", className: "icon-only danger admin-only", title: "Delete from the knowledge base" });
   remove.setAttribute("aria-label", `Delete ${doc.source}`);
   remove.append(icon("delete", "ms-base"));
   remove.addEventListener("click", () => removeDocument(doc));
@@ -390,7 +392,6 @@ zone.addEventListener("drop", (event) => {
 
 $("cancel-btn").addEventListener("click", cancelUploads);
 $("refresh").addEventListener("click", refresh);
-$("lock-btn").addEventListener("click", () => staff.lock("The Knowledge Base is locked. Enter the admin key to open it again."));
 ["search", "format-filter"].forEach((id) =>
   $(id).addEventListener("input", () => {
     page = 1;
@@ -411,7 +412,7 @@ if (asked.get("add")) {
 $("chunks-close").addEventListener("click", () => sheet.close());
 sheet.addEventListener("click", (event) => event.target === sheet && sheet.close()); // a click on the dimmed page behind it
 
-// The page stays hidden until the server accepts the admin key. It loads itself each time it opens, and files that waited for the key go up.
+// The page stays hidden until staff.js has checked who is signed in. It loads itself each time it opens, and files that waited go up.
 staff.guard(() => {
   refresh();
   pump();

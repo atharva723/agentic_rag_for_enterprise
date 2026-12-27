@@ -3,8 +3,8 @@ only place where the running server uses the secret key.
 
 Why the secret key: the tables are locked. Row-level security is on and there is no policy, and the publishable key and every signed-in
 user are refused, so no browser and no user can read or change them. Only our server, with the secret key, can add records, read the
-evaluation runs back for the staff portal and (once the retention period is over) delete old audit records. The key is read in this
-file only, and only to call the tables below.
+evaluation runs back for the staff portal and delete audit records (once the retention period is over, or when a person deletes their
+account). The key is used here only to call the tables below.
 
 Every problem is an AuditStoreError. Its message is plain text and never holds a key. The caller (app/audit.py for the audit trail,
 evals/results.py and app/control/evalruns.py for the evaluation runs) decides what to do: a record that cannot be sent just waits in its
@@ -91,6 +91,15 @@ def select(table: str, params: dict) -> list[dict]:
 def delete_older_than(table: str, cutoff: str) -> None:
     """Delete the records made before `cutoff` (an ISO time): the retention period."""
     _call("DELETE", table, params={"created_at": f"lt.{cutoff}"}, headers={"Prefer": "return=minimal"})
+
+
+def delete_person(user_id: str) -> None:
+    """Delete one person's question records (account deletion). A table that was never made has nothing to delete."""
+    try:
+        _call("DELETE", "query_audit", params={"user_id": f"eq.{user_id}"}, headers={"Prefer": "return=minimal"})
+    except AuditStoreError as exc:
+        if not exc.table_missing:
+            raise
 
 
 def probe(table: str) -> str:

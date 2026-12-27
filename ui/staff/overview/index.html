@@ -14,13 +14,13 @@
   <link rel="stylesheet" href="/staff/staff.css">
 </head>
 <body class="page gated">
-  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <!-- Shown until staff.js has checked who is signed in. Nothing of the portal shows before that. -->
   <main class="gate" id="gate" role="status">
     <img src="/assets/pixel-bot.png" alt="">
     <h1 id="gate-title">Checking staff access…</h1>
     <p id="gate-text"></p>
     <div class="row" id="gate-actions" hidden>
-      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <button class="btn btn-soft" id="gate-key" type="button">Use Emergency Key</button>
       <a class="btn" href="/chat/">Back to Chat</a>
     </div>
   </main>
@@ -33,12 +33,13 @@
           <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
         </a>
         <nav class="page-nav" aria-label="Main">
-          <a href="/staff/overview/" data-staff aria-current="page">Overview</a>
-          <a href="/staff/sessions/" data-staff>Sessions</a>
-          <a href="/staff/kb/" data-staff>Knowledge Base</a>
-          <a href="/staff/studio/" data-staff>Agent Studio</a>
-          <a href="/staff/evals/" data-staff>Evaluation</a>
-          <a href="/staff/health/" data-staff>Health</a>
+          <a href="/staff/overview/" aria-current="page">Overview</a>
+          <a href="/staff/sessions/">Sessions</a>
+          <a href="/staff/kb/">Knowledge Base</a>
+          <a href="/staff/studio/">Agent Studio</a>
+          <a href="/staff/evals/">Evaluation</a>
+          <a href="/staff/health/">Health</a>
+          <a href="/staff/users/" data-users hidden>Users</a>
         </nav>
       </div>
       <div class="page-right">
@@ -63,7 +64,7 @@
           <option value="90">Last 90 days</option>
         </select>
         <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
-        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Sign out of this browser"><span class="ms ms-sm" aria-hidden="true">logout</span><span>Sign out</span></button>
       </div>
     </div>
 
@@ -71,7 +72,7 @@
       <span class="status-dot busy" id="strip-dot" aria-hidden="true"></span>
       <b class="strip-text" id="strip-text" role="status">Checking the services…</b>
       <div id="strip-list"></div>
-      <a class="strip-link" href="/staff/health/" data-staff><span>Details</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></a>
+      <a class="strip-link" href="/staff/health/"><span>Details</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></a>
     </section>
 
     <p class="form-note" id="note" role="status" hidden></p>
@@ -79,8 +80,8 @@
     <section class="kpis" id="kpis" aria-label="Key numbers">
       <div class="kpi"><span class="label">Questions</span><b class="value" id="kpi-questions">–</b><span class="sub" id="kpi-questions-sub"></span></div>
       <div class="kpi" title="Answered, with evidence behind the answer"><span class="label">Confirmed answers</span><b class="value" id="kpi-answered">–</b><span class="sub" id="kpi-answered-sub"></span></div>
-      <a class="kpi" id="card-failed" href="/staff/sessions/?show=questions&amp;outcome=failed" data-staff><span class="label">No answer</span><b class="value" id="kpi-failed">–</b><span class="sub" id="kpi-failed-sub"></span><span class="more">See the questions →</span></a>
-      <a class="kpi" id="card-retrievals" href="/staff/sessions/?show=questions&amp;outcome=unconfirmed" data-staff><span class="label">Not confirmed</span><b class="value" id="kpi-retrievals">–</b><span class="sub" id="kpi-retrievals-sub"></span><span class="more">See the questions →</span></a>
+      <a class="kpi" id="card-failed" href="/staff/sessions/?show=questions&amp;outcome=failed"><span class="label">No answer</span><b class="value" id="kpi-failed">–</b><span class="sub" id="kpi-failed-sub"></span><span class="more">See the questions →</span></a>
+      <a class="kpi" id="card-retrievals" href="/staff/sessions/?show=questions&amp;outcome=unconfirmed"><span class="label">Not confirmed</span><b class="value" id="kpi-retrievals">–</b><span class="sub" id="kpi-retrievals-sub"></span><span class="more">See the questions →</span></a>
     </section>
 
     <div class="portal-grid">
@@ -108,7 +109,7 @@
     <section class="section-stack" aria-labelledby="latest-title">
       <div class="toolbar">
         <h2 class="section-title" id="latest-title">Latest questions</h2>
-        <a class="btn" href="/staff/sessions/?show=questions" data-staff><span>View all</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></a>
+        <a class="btn" href="/staff/sessions/?show=questions"><span>View all</span><span class="ms ms-sm" aria-hidden="true">arrow_forward</span></a>
       </div>
       <div class="table-card">
         <div class="table-scroll">
@@ -128,7 +129,9 @@
     </section>
   </main>
 
+  <script src="/shared/vendor/supabase.js"></script>
   <script src="/shared/common.js"></script>
+  <script src="/shared/auth.js"></script>
   <script src="/shared/staff.js"></script>
   <script src="/staff/portal.js"></script>
   <script src="/staff/overview/overview.js"></script>

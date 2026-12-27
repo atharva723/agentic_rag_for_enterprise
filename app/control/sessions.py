@@ -10,6 +10,7 @@ from datetime import date, datetime
 from app import audit
 from app.control import runs
 from app.supabase import staff_reads
+from app.supabase.auth import User
 
 CUT = 160  # characters of a chat's first question in the list
 SHOWN = 500  # the most questions of one chat that are listed
@@ -119,11 +120,11 @@ def match_answers(items: list[dict], messages: list[dict], fingerprints: dict | 
             item["answer"], item["unverified"] = pairs[number][2], known is None
 
 
-def with_answers(chat: dict) -> dict:
-    """The chat from session() with the answers in it. `answers_problem` says why they are missing, or None."""
+def with_answers(chat: dict, staff: User) -> dict:
+    """The chat from session() with the answers in it, read as this staff member. `answers_problem` says why they are missing, or None."""
     problem, messages = None, []
     try:
-        messages = staff_reads.messages(chat["id"])
+        messages = staff_reads.messages(chat["id"], staff)
     except staff_reads.StaffReadError as exc:
         problem = str(exc)
     else:

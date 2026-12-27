@@ -20,6 +20,8 @@ const Auth = (() => {
     signup_disabled: "New accounts are switched off for this project.",
     validation_failed: "Enter a valid email address and a password.",
     user_banned: "This account is blocked.",
+    mfa_verification_failed: "That code is not right. Codes change every 30 seconds: try the one showing now.",
+    same_password: "Choose a password you have not used before.",
   };
 
   let client = null; // the Supabase client, made once /api/config says which project to use
@@ -98,12 +100,78 @@ const Auth = (() => {
     return error ? failed(error) : {};
   }
 
-  function toLogin(reason = "") {
-    leaving = true;
-    location.replace(reason ? `${LOGIN}?reason=${reason}` : LOGIN);
+  // Emails a link that opens the login page to choose a new password. It answers the same whether or not the email has an account.
+  async function sendReset(email) {
+    if (!(await ready())) return unavailable;
+    const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: new URL(`${LOGIN}?reset=1`, location.href).href });
+    return error ? failed(error) : {};
   }
 
-  // Signs out of this browser only ("local"), then goes to the login page.
+  // Saves a new password and ends every other sign-in, in case the old password was in someone else's hands.
+  async function newPassword(password) {
+    if (!(await ready())) return unavailable;
+    const { error } = await client.auth.updateUser({ password });
+    if (error) return failed(error);
+    await client.auth.signOut({ scope: "others" });
+    return {};
+  }
+
+  // Two-step sign-in with an authenticator app, drawn inside `box`. Resolves {} once this sign-in has passed it: at once when it already has,
+  // or when the account has no authenticator and `setUp` is false. With none (and setUp), it first sets one up with a QR code.
+  async function twoStep(box, { setUp = true } = {}) {
+    if (!(await ready())) return unavailable;
+    const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (level.error) return failed(level.error);
+    if (level.data.currentLevel === "aal2") return {};
+    const listed = await client.auth.mfa.listFactors();
+    if (listed.error) return failed(listed.error);
+    let factor = listed.data.totp[0]; // only finished setups are listed here
+    if (!factor && !setUp) return {};
+    const parts = [];
+    if (factor) parts.push(el("p", "Enter the 6-digit code from your authenticator app."));
+    else {
+      // a setup that was never finished would block a new one
+      for (const old of listed.data.all.filter((f) => f.status !== "verified")) await client.auth.mfa.unenroll({ factorId: old.id });
+      const added = await client.auth.mfa.enroll({ factorType: "totp" });
+      if (added.error) return failed(added.error);
+      factor = added.data;
+      parts.push(
+        el("p", "Scan this with an authenticator app (such as Google or Microsoft Authenticator), then enter the 6-digit code it shows."),
+        el("img", "", { src: factor.totp.qr_code, alt: "QR code for your authenticator app", className: "qr" }),
+        el("p", `Cannot scan it? Type this key into the app: ${factor.totp.secret}`),
+      );
+    }
+    const input = el("input", "", { id: "otp", className: "field", inputMode: "numeric", autocomplete: "one-time-code", pattern: "[0-9]{6}", maxLength: 6, required: true });
+    const note = el("p", "", { className: "form-note" });
+    note.setAttribute("role", "status");
+    const form = el("form", "", { className: "two-step" });
+    form.append(...parts, el("label", "6-digit code", { htmlFor: "otp" }), input, el("button", "Verify", { type: "submit", className: "btn btn-primary" }), note);
+    box.append(form);
+    input.focus();
+    return new Promise((resolve) =>
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        Object.assign(note, { textContent: "Checking…", className: "form-note" });
+        const { error } = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code: input.value.trim() });
+        if (error) {
+          Object.assign(note, { textContent: friendly(error), className: "form-note bad" });
+          return input.select();
+        }
+        form.remove();
+        resolve({});
+      }),
+    );
+  }
+
+  // The login page. On a staff or account page it remembers where to come back to.
+  function toLogin(reason = "") {
+    leaving = true;
+    const next = /^\/(staff|account)\//.test(location.pathname) ? location.pathname + location.search : "";
+    const query = new URLSearchParams(Object.entries({ reason, next }).filter(([, value]) => value)).toString();
+    location.replace(query ? `${LOGIN}?${query}` : LOGIN);
+  }
+
+  // Signs out of this browser only ("local"), then goes to the login page. The server stops accepting this sign-in's token too.
   async function leave(reason) {
     leaving = true;
     await client?.auth.signOut({ scope: "local" });
@@ -118,5 +186,8 @@ const Auth = (() => {
     });
   }
 
-  return { init, user, token, signIn, signUp, resend, toLogin, watch, signOut: () => leave(""), expired: () => leave("expired") };
+  return {
+    init, user, token, signIn, signUp, resend, sendReset, newPassword, twoStep, toLogin, watch,
+    signOut: () => leave(""), expired: () => leave("expired"), deleted: () => leave("deleted"),
+  };
 })();

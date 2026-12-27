@@ -5,7 +5,8 @@ Supabase gives a signed-in user a login token (a JWT) that it signed with a PRIV
 So we fetch the public keys once, keep them in memory, and check every token against them: the signature, who issued it, that it
 is for signed-in users, and that it has not expired.
 
-A token cannot be called back. After sign-out it still passes until it expires (Supabase's default is 1 hour).
+A token cannot be called back: it passes this check until it expires (Supabase's default is 1 hour), even after sign-out.
+So current_user (app/api/account.py) also asks the database whether the sign-in is still live (app/supabase/access.py).
 """
 import logging
 import threading
@@ -49,6 +50,9 @@ class User:
     id: str
     email: str
     token: str = field(repr=False)  # the login token itself. It is passed on to Supabase so the database applies THIS user's rules. Never log it
+    session_id: str = ""
+    aal: str = "aal1"  # "aal2" = this sign-in also passed two-step sign-in
+    role: str = "user"  # "user", "staff" or "admin": read from the database, never from the token
 
 
 # ---- the public keys ----------------------------------------------------------------------------------------------
@@ -160,4 +164,7 @@ def verify_token(token: str) -> User:
         user_id = str(uuid.UUID(str(claims["sub"])))  # a real user id, so it is safe to put in a database filter later
     except ValueError:
         raise AuthError(SIGN_IN_AGAIN) from None
-    return User(id=user_id, email=str(claims.get("email") or ""), token=token)
+    return User(
+        id=user_id, email=str(claims.get("email") or ""), token=token,
+        session_id=str(claims.get("session_id") or ""), aal=str(claims.get("aal") or "aal1"),
+    )  # fmt: skip

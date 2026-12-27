@@ -308,7 +308,7 @@ function versionItem(number, title, changes) {
   head.append(el("b", title));
   if (number === agent.version) head.append(el("span", "Live", { className: "status ok" }));
   else {
-    const back = el("button", "Restore", { type: "button", className: "mini-btn" });
+    const back = el("button", "Restore", { type: "button", className: "mini-btn admin-only" });
     back.setAttribute("aria-label", `Restore ${title}`);
     back.addEventListener("click", () => restoreVersion(number));
     head.append(back);
@@ -406,7 +406,6 @@ function showResult() {
   }
   if (!testIsCurrent()) blocks.push(el("p", "This result is not for your current draft.", { className: "muted-line" }));
   const link = el("a", "Open on the Evaluation page", { href: "/staff/evals/", className: "strip-link" });
-  link.setAttribute("data-staff", "");
   blocks.push(link);
   $("test-result").replaceChildren(...blocks);
 }
@@ -533,5 +532,4 @@ $("refresh").addEventListener("click", () => {
   say("");
   openPage();
 });
-$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
-staff.guard(openPage); // the page stays hidden until the server accepts the admin key, and loads itself each time it opens
+staff.guard(openPage); // the page stays hidden until staff.js has checked who is signed in

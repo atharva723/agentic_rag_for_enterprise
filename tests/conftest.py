@@ -11,11 +11,11 @@ import pytest
 
 from app import audit
 from app.agent import llm
-from app.api import limits
+from app.api import account, limits
 from app.config import get_settings
 from app.rag import store
 from app.supabase import client as supabase_client
-from app.supabase import staff_reads
+from app.supabase import access, staff_reads
 
 DIM = 256
 
@@ -70,6 +70,7 @@ def rate_limits_off(monkeypatch):
     monkeypatch.setattr(settings, "rate_limit_per_day", 0)
     limits.questions.reset()
     limits.calls.reset()
+    account.password_tries.reset()
 
 
 @pytest.fixture(autouse=True)
@@ -80,8 +81,10 @@ def audit_stays_on_this_machine(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "audit_db", tmp_path / "log" / "audit.db")
     monkeypatch.setattr(get_settings(), "audit_sync", False)
     monkeypatch.setattr(audit, "BACKGROUND", False)
-    monkeypatch.setattr(get_settings(), "supabase_secret_key", "")  # nor may one read real chats or emails (the Staff Portal does, with this key)
+    monkeypatch.setattr(get_settings(), "supabase_secret_key", "")  # nor may one change real accounts or logs with this key
     staff_reads.forget()
+    access.forget()  # no sign-in check or deleted account is remembered from another test
+    audit._erased.clear()
 
 
 @pytest.fixture(autouse=True)

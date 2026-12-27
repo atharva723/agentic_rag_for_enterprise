@@ -63,7 +63,7 @@
       question: "How do I connect to the company VPN from home?",
       steps: [
         Q,
-        { n: "router", title: "Router: what kind of message is this?", text: "Decides IT question or small talk, and cleans the message into a short search query. Names, emails and secrets are dropped.", fn: "route_question", model: FAST },
+        { n: "router", title: "Router: what kind of message is this?", text: "Decides IT question or small talk, and cleans the message into a short search query. It is told to drop names, emails and secrets.", fn: "route_question", model: FAST },
         { n: "kb", title: "Search the company documents", text: "Finds the best matching sections of the IT guides by meaning, up to four at a time.", fn: "retrieve_kb", model: "no LLM" },
         { n: "grader", title: "Grader: is this evidence good enough?", text: "Reads those sections and answers one word: good or weak. Good evidence goes straight to the answer.", fn: "grade_evidence", model: FAST, verdict: "good" },
         { n: "answer", title: "Write the answer", text: "The answer model replies using only that evidence, and lists the documents it used.", fn: "generate_answer", model: BIG },
@@ -76,10 +76,10 @@
       question: "What is the latest Microsoft Teams outage guidance?",
       steps: [
         Q,
-        { n: "router", title: "Router: what kind of message is this?", text: "Marked as a public topic, so web pages could answer it. Company-only topics never get this flag.", fn: "route_question", model: FAST },
+        { n: "router", title: "Router: what kind of message is this?", text: "Marked as a public topic, so web pages could answer it. Company-only topics don't get this flag unless you turn Web search on.", fn: "route_question", model: FAST },
         { n: "kb", title: "Search the company documents", text: "The IT guides are always searched first. The matches are poor for this topic.", fn: "retrieve_kb", model: "no LLM" },
         { n: "grader", title: "Grader: is this evidence good enough?", text: "Weak. Because the topic is public, the agent is now allowed to try the web.", fn: "grade_evidence", model: FAST, verdict: "weak" },
-        { n: "web", title: "Search the web", text: "Only the cleaned search query leaves the network. Names and secrets stay behind.", fn: "search_web", model: "no LLM" },
+        { n: "web", title: "Search the web", text: "Only the cleaned search query leaves the network. The AI is told to leave names and secrets out of it.", fn: "search_web", model: "no LLM" },
         { n: "grader", title: "Grader: judge the web pages", text: "Web pages are noisier, so the bigger model grades them. This time the evidence is good.", fn: "grade_evidence", model: BIG, verdict: "good" },
         { n: "answer", title: "Write the answer", text: "The reply starts with a notice that no company document answers this, then summarises the pages with links.", fn: "generate_answer", model: BIG },
         REPLY("Shown with the notice, the web links and this decision path. Answered from: public web search."),
@@ -91,13 +91,13 @@
       question: "What is the admin password for the office router?",
       steps: [
         Q,
-        { n: "router", title: "Router: what kind of message is this?", text: "Marked company-only (passwords, tickets, people, equipment). The web is blocked for this question.", fn: "route_question", model: FAST },
+        { n: "router", title: "Router: what kind of message is this?", text: "Marked company-only (passwords, tickets, people, equipment). The web stays off unless you turn Web search on.", fn: "route_question", model: FAST },
         { n: "kb", title: "Search the company documents", text: "Looks through the IT guides. Nothing solid matches.", fn: "retrieve_kb", model: "no LLM" },
-        { n: "grader", title: "Grader: is this evidence good enough?", text: "Weak. The web is blocked, but one retry is still allowed.", fn: "grade_evidence", model: FAST, verdict: "weak" },
+        { n: "grader", title: "Grader: is this evidence good enough?", text: "Weak. The web is off for this one, but one retry is still allowed.", fn: "grade_evidence", model: FAST, verdict: "weak" },
         { n: "rewrite", title: "Rewrite the question", text: "Writes a better search query and counts the retry. Only one rewrite is ever allowed.", fn: "rewrite_query", model: FAST },
         { n: "kb", title: "Search again", text: "Runs the new query against the same company documents.", fn: "retrieve_kb", model: "no LLM" },
         { n: "grader", title: "Grader: is this evidence good enough?", text: "Still weak, and no retries are left. Time to be honest instead of guessing.", fn: "grade_evidence", model: FAST, verdict: "weak" },
-        { n: "fallback", title: "Say what could not be confirmed", text: "Starts with \u201cI could not confirm this\u201d, gives general guidance and suggests the IT Service Desk. Never states company facts.", fn: "fallback_answer", model: BIG },
+        { n: "fallback", title: "Say what could not be confirmed", text: "Starts with \u201cI could not confirm this\u201d, gives general guidance and suggests the IT Service Desk. It is told not to state company facts.", fn: "fallback_answer", model: BIG },
         REPLY("Shown with the honest notice and no invented sources. Answered from: not confirmed, general guidance only."),
       ],
     },
@@ -365,7 +365,7 @@
     cap.step.textContent = "THE WHOLE ROUTE";
     cap.pips.replaceChildren();
     cap.title.textContent = scenario.tab;
-    cap.text.textContent = scenario.steps.map((step, i) => `${i + 1}. ${step.title}. ${step.text}`).join(" ");
+    cap.text.textContent = scenario.steps.map((step, i) => `${i + 1}. ${step.title}${/[?.!]$/.test(step.title) ? "" : "."} ${step.text}`).join("\n");
     cap.fn.textContent = "";
     cap.model.textContent = "";
   }
@@ -389,6 +389,16 @@
   }
 
   // ---- controls ----
+
+  // A hidden copy of the longest caption sits under the live one, so the box keeps one height and the page does not jump between steps.
+  if (!reduced) {
+    const longest = (key) => SCENARIOS.flatMap((s) => s.steps).reduce((best, step) => (step[key].length > best.length ? step[key] : best), "");
+    const ghost = document.createElement("div");
+    ghost.className = "cap-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.append(Object.assign(document.createElement("h4"), { textContent: longest("title") }), Object.assign(document.createElement("p"), { textContent: longest("text") }));
+    $("fl-body").append(ghost);
+  }
 
   const playBtn = $("fl-play");
   const updatePlay = () => (playBtn.textContent = playing ? "\u275A\u275A Pause" : "\u25B6 Play");

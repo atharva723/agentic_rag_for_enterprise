@@ -1,6 +1,6 @@
 # control/
 
-The staff portal's numbers. It reads the audit log (and Pinecone, for the document list, and the saved evaluation runs) and works out what the **Overview**, **Sessions** (and its chat view), **Knowledge Base** and **Evaluation** pages show, and it asks each service how it is doing for the **System Health** page and the Overview's health strip. It only reads, with two exceptions: `evalruns.start()` starts an evaluation and `evalruns.sync()` copies saved runs to Supabase. It never changes a record (marking a question as reviewed is `audit.set_reviewed`), and the routes that serve it (`app/api/control.py`) need the admin key.
+The staff portal's numbers. It reads the audit log (and Pinecone, for the document list, and the saved evaluation runs) and works out what the **Overview**, **Sessions** (and its chat view), **Knowledge Base** and **Evaluation** pages show, and it asks each service how it is doing for the **System Health** page and the Overview's health strip. It only reads, with two exceptions: `evalruns.start()` starts an evaluation and `evalruns.sync()` copies saved runs to Supabase. It never changes a record (marking a question as reviewed is `audit.set_reviewed`), and the routes that serve it (`app/api/control.py`) need a staff or admin account.
 
 - `runs.py` - what the audit log says about the questions:
   - `overview(days, tz_minutes)` - the Overview page: how many questions and how they ended (`confirmed` = answered with evidence, AI busy, error), where the answers came from, the average and slowest answer time, a count for every day (answered, the not-confirmed part, failed), and the latest 8 questions.
@@ -33,7 +33,7 @@ The staff portal's numbers. It reads the audit log (and Pinecone, for the docume
 
 ## How chats and answers work
 
-- **A session is one saved chat**: the questions in the log that share a `conversation_id`. The log never holds answers (see `app/audit.py`), so answers are read from the chat's saved messages in Supabase when a chat is opened (`app/supabase/staff_reads.py`, secret key, read-only).
+- **A session is one saved chat**: the questions in the log that share a `conversation_id`. The log never holds answers (see `app/audit.py`), so answers are read from the chat's saved messages in Supabase when a chat is opened (`app/supabase/staff_reads.py`, read as the staff member looking).
 - **Matching.** A question gets the answer saved with the same question words, closest in time (within 10 minutes), each answer used once. A failed run saved nothing. A chat its owner deleted keeps its questions and loses its answers.
 - **Emails** come from the Supabase accounts, are kept in memory for 5 minutes and are never written to disk. A chat is shown by its first question.
 - **A chat is listed when one of its questions matches the filters, and its numbers cover the whole chat.**

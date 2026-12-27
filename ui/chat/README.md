@@ -1,8 +1,8 @@
 # chat/
 
-The chat workspace, at `/chat/`: a sidebar of your saved chats (with your email and **Sign out** at the bottom), a "new chat" view with suggested questions, and an active thread with the answer, its source cards and a one-line summary of the steps the agent took. **Rename** and **Delete** are the two buttons in the open chat's header. Nothing shows until the sign-in is checked: a signed-out visitor is sent to the login page, and if accounts are not set up the page says so. The question boxes have no upload button: documents are added only by staff, on the Knowledge Base page. The two **Staff Portal** buttons (top bar and sidebar) ask for the admin key before they open the Overview (see `shared/staff.js`).
+The chat workspace, at `/chat/`: a sidebar of your saved chats (with your email and **Sign out** at the bottom), a "new chat" view with suggested questions, and an active thread with the answer, its source cards and a one-line summary of the steps the agent took. **Rename** and **Delete** are the two buttons in the open chat's header. Nothing shows until the sign-in is checked: a signed-out visitor is sent to the login page, and if accounts are not set up the page says so. The question boxes have no upload button: documents are added only by staff, on the Knowledge Base page. The two **Staff Portal** buttons (top bar and sidebar) open the Overview, where an employee can ask for access. The picture at the top and **Account** open `/account/`.
 
-- `index.html` - the page. It loads `/shared/vendor/supabase.js`, `common.js`, `auth.js` and `staff.js`, then `chat.js`.
+- `index.html` - the page. It loads `/shared/vendor/supabase.js`, `common.js` and `auth.js`, then `chat.js`.
 - `chat.js` - everything the page does: the list of chats, drawing a thread, asking a question and showing its steps live.
 - `chat.css` - the styles of this page only: the workspace, the new-chat view, the thread, and the steps the AI shows while it works. The shared pieces (buttons, header, gate card) are in `shared/base.css`.
 

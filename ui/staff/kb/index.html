@@ -15,13 +15,13 @@
   <link rel="stylesheet" href="/staff/kb/kb.css">
 </head>
 <body class="page gated">
-  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the page shows before that. -->
+  <!-- Shown until staff.js has checked who is signed in. Nothing of the page shows before that. -->
   <main class="gate" id="gate" role="status">
     <img src="/assets/pixel-bot.png" alt="">
     <h1 id="gate-title">Checking staff access…</h1>
     <p id="gate-text"></p>
     <div class="row" id="gate-actions" hidden>
-      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <button class="btn btn-soft" id="gate-key" type="button">Use Emergency Key</button>
       <a class="btn" href="/chat/">Back to Chat</a>
     </div>
   </main>
@@ -34,12 +34,13 @@
           <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
         </a>
         <nav class="page-nav" aria-label="Main">
-          <a href="/staff/overview/" data-staff>Overview</a>
-          <a href="/staff/sessions/" data-staff>Sessions</a>
-          <a href="/staff/kb/" data-staff aria-current="page">Knowledge Base</a>
-          <a href="/staff/studio/" data-staff>Agent Studio</a>
-          <a href="/staff/evals/" data-staff>Evaluation</a>
-          <a href="/staff/health/" data-staff>Health</a>
+          <a href="/staff/overview/">Overview</a>
+          <a href="/staff/sessions/">Sessions</a>
+          <a href="/staff/kb/" aria-current="page">Knowledge Base</a>
+          <a href="/staff/studio/">Agent Studio</a>
+          <a href="/staff/evals/">Evaluation</a>
+          <a href="/staff/health/">Health</a>
+          <a href="/staff/users/" data-users hidden>Users</a>
         </nav>
       </div>
       <div class="page-right">
@@ -58,7 +59,7 @@
       </div>
       <div class="title-actions">
         <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
-        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Sign out of this browser"><span class="ms ms-sm" aria-hidden="true">logout</span><span>Sign out</span></button>
         <button class="btn btn-primary" id="header-upload-btn" type="button" aria-expanded="false" aria-controls="upload-panel"><span class="ms ms-base" aria-hidden="true">upload_file</span><span>Upload Document</span></button>
       </div>
     </div>
@@ -176,7 +177,9 @@
     <div class="detail" id="chunks-body"></div>
   </dialog>
 
+  <script src="/shared/vendor/supabase.js"></script>
   <script src="/shared/common.js"></script>
+  <script src="/shared/auth.js"></script>
   <script src="/shared/staff.js"></script>
   <script src="/staff/portal.js"></script>
   <script src="/staff/kb/kb.js"></script>

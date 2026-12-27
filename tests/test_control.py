@@ -394,11 +394,10 @@ def test_the_staff_routes_need_the_admin_key(path):
 
 
 @pytest.mark.parametrize("path", STAFF_ROUTES)
-def test_the_staff_routes_are_off_when_no_admin_key_is_set_and_say_so(path, monkeypatch):
+def test_without_an_emergency_key_set_the_key_header_opens_nothing(path, monkeypatch):
     monkeypatch.setattr(get_settings(), "admin_api_key", "")
     for headers in ({}, {"X-Admin-Key": ""}, {"X-Admin-Key": "anything"}):  # an empty key must never match an empty header
-        res = client.get(path, headers=headers)
-        assert res.status_code == 403 and "ADMIN_API_KEY" in res.json()["detail"]
+        assert client.get(path, headers=headers).status_code == (403 if headers.get("X-Admin-Key") else 401)
 
 
 def test_the_routes_serve_the_reports():

@@ -110,6 +110,15 @@ table.runs { min-width: 760px; }
 table.runs .q-cell { width: 46%; min-width: 260px; }
 table.runs th.right, table.runs td.right { text-align: right; }
 table.runs tbody tr.clickable { cursor: pointer; }
+.user-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.user-cell > .status { margin-left: 8px; }
+.section-title { font: 700 18px var(--font-head); letter-spacing: -0.01em; margin-bottom: 10px; }
+.request-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.request-card { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--ink-20); border-radius: 6px; background: var(--white); box-shadow: 2px 2px 0 var(--ink); }
+.request-card strong { display: block; overflow-wrap: anywhere; }
+.request-card small { font: 400 11px var(--font-mono); color: var(--outline); }
+.request-card .row { display: flex; gap: 8px; justify-content: flex-end; }
+.role-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font: 400 12px var(--font-mono); color: var(--on-variant); overflow-wrap: anywhere; }
 table.sessions td.bad { color: var(--error); font-weight: 700; } /* a chat with a failed question */
 .reviewed { display: block; margin-top: 4px; font: 400 10px var(--font-mono); color: var(--secondary); }
 .why { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }

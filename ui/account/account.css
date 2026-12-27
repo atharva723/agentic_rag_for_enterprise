@@ -1,0 +1,13 @@
+/* The account page only. */
+
+.account-main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
+.account-main > h1 { font: 700 26px var(--font-head); letter-spacing: -0.02em; }
+.account-main .who { font: 400 12px var(--font-mono); color: var(--on-variant); margin-top: -10px; overflow-wrap: anywhere; }
+.account-main .panel { padding: 24px; }
+.devices { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--ink-15); border-radius: 4px; background: var(--white); }
+.devices strong { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+.devices .mini-btn { white-space: nowrap; }
+.devices small { font: 400 11px var(--font-mono); color: var(--outline); overflow-wrap: anywhere; }
+#delete-dialog p strong { display: block; color: var(--on-surface); }
+#delete-step:not(:empty) { padding: 20px; }

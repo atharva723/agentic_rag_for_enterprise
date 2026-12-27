@@ -1,35 +1,27 @@
-"""Staff-only endpoints. Every route here needs the X-Admin-Key header."""
+"""Staff-only endpoints: they need a staff or admin account (app/api/account.py). Deleting a document needs an admin."""
 import logging
-import secrets
 import tempfile
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
+from app.api.account import require_admin, require_staff
 from app.audit import note_upload
 from app.config import get_settings
 from app.rag import store
 from app.rag.ingest import SUPPORTED, ingest_file
+from app.supabase.auth import User
 
 log = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
-
-def require_admin(x_admin_key: str = Header(default="")) -> None:
-    key = get_settings().admin_api_key
-    if not key:  # nobody can get in, so say why instead of a misleading "Invalid admin key"
-        raise HTTPException(status_code=403, detail="Staff tools are switched off. Set ADMIN_API_KEY in .env and restart the app.")
-    if not secrets.compare_digest(x_admin_key.encode(), key.encode()):
-        raise HTTPException(status_code=401, detail="Invalid admin key")
-
-
-router = APIRouter(dependencies=[Depends(require_admin)])
+router = APIRouter(dependencies=[Depends(require_staff)])
 
 
 @router.post("/ingest")
-def ingest(file: UploadFile = File(...)):
+def ingest(file: UploadFile = File(...), staff: User = Depends(require_staff)):
     started = time.perf_counter()
     name = Path(file.filename or "").name  # drop any folder parts from the upload name
     size = None
@@ -60,11 +52,12 @@ def ingest(file: UploadFile = File(...)):
             raise
         draft.replace(dest)
     note("ok", chunks=chunks)
+    log.info("Uploaded %r by account %s", name, staff.id or "(emergency key)")  # staff sign in with a password only: keep who did what
     return {"file": name, "chunks": chunks}
 
 
 @router.delete("/documents/{name}")
-def remove_document(name: str):
+def remove_document(name: str, admin: User = Depends(require_admin)):
     """Delete one document from the knowledge base: its chunks leave Pinecone, so the assistant can no longer find or cite it. The original
     file is not touched, so uploading it again brings it back. A deletion that worked is written to the audit log; one that failed changed
     nothing worth recording, and the person sees why."""
@@ -80,4 +73,5 @@ def remove_document(name: str):
     if not removed:
         raise HTTPException(status_code=404, detail="No such document.")
     note_upload(name, "deleted", chunks=removed, duration_ms=round((time.perf_counter() - started) * 1000))
+    log.info("Deleted %r by account %s", name, admin.id or "(emergency key)")
     return {"file": name, "chunks": removed}

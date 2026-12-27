@@ -15,13 +15,13 @@
   <link rel="stylesheet" href="/staff/studio/studio.css">
 </head>
 <body class="page gated">
-  <!-- Shown until the server accepts the admin key (staff.js). Nothing of the portal shows before that. -->
+  <!-- Shown until staff.js has checked who is signed in. Nothing of the portal shows before that. -->
   <main class="gate" id="gate" role="status">
     <img src="/assets/pixel-bot.png" alt="">
     <h1 id="gate-title">Checking staff access…</h1>
     <p id="gate-text"></p>
     <div class="row" id="gate-actions" hidden>
-      <button class="btn btn-primary" id="gate-key" type="button">Enter Admin Key</button>
+      <button class="btn btn-soft" id="gate-key" type="button">Use Emergency Key</button>
       <a class="btn" href="/chat/">Back to Chat</a>
     </div>
   </main>
@@ -34,12 +34,13 @@
           <span class="names"><strong>Agentic RAG</strong><small>IT Support</small></span>
         </a>
         <nav class="page-nav" aria-label="Main">
-          <a href="/staff/overview/" data-staff>Overview</a>
-          <a href="/staff/sessions/" data-staff>Sessions</a>
-          <a href="/staff/kb/" data-staff>Knowledge Base</a>
-          <a href="/staff/studio/" data-staff aria-current="page">Agent Studio</a>
-          <a href="/staff/evals/" data-staff>Evaluation</a>
-          <a href="/staff/health/" data-staff>Health</a>
+          <a href="/staff/overview/">Overview</a>
+          <a href="/staff/sessions/">Sessions</a>
+          <a href="/staff/kb/">Knowledge Base</a>
+          <a href="/staff/studio/" aria-current="page">Agent Studio</a>
+          <a href="/staff/evals/">Evaluation</a>
+          <a href="/staff/health/">Health</a>
+          <a href="/staff/users/" data-users hidden>Users</a>
         </nav>
       </div>
       <div class="page-right">
@@ -58,7 +59,7 @@
       </div>
       <div class="title-actions">
         <button class="btn" id="refresh" type="button"><span class="ms ms-sm" aria-hidden="true">refresh</span><span>Refresh</span></button>
-        <button class="btn" id="lock-btn" type="button" title="Forget the admin key and lock this page"><span class="ms ms-sm" aria-hidden="true">lock</span><span>Lock</span></button>
+        <button class="btn" id="lock-btn" type="button" title="Sign out of this browser"><span class="ms ms-sm" aria-hidden="true">logout</span><span>Sign out</span></button>
       </div>
     </div>
 
@@ -70,7 +71,7 @@
         <li><mark class="locked">Highlighted lines are safety rules.</mark> Publish refuses a text that lost one. It cannot stop other wording that argues against them.</li>
         <li><mark class="blank">{blanks}</mark> are filled in by the app with the question, the evidence and so on. Publish refuses a text that lost one.</li>
         <li>The web is searched only when the company documents fall short, and only if the AI judges the question public or the person turned Web search on. That judgement can be wrong.</li>
-        <li>A published version answers every new question at once, and anyone with the admin key can publish. Every version is kept on this server, so you can go back.</li>
+        <li>A published version answers every new question at once, and only an admin can publish. Every version is kept on this server, so you can go back.</li>
         <li>If a later code update adds a safety line or a blank to a prompt, an older edit without it is ignored and the code's own text is used.</li>
       </ul>
     </section>
@@ -83,7 +84,8 @@
       <div class="live-actions">
         <span class="muted-line" id="draft-count" role="status">No unpublished changes</span>
         <button class="btn btn-soft" id="discard" type="button" aria-disabled="true">Discard</button>
-        <button class="btn btn-primary" id="publish" type="button" aria-disabled="true">Publish</button>
+        <button class="btn btn-primary admin-only" id="publish" type="button" aria-disabled="true">Publish</button>
+        <span class="muted-line staff-only">Only an admin can publish.</span>
       </div>
       <p class="form-note" id="publish-note" role="status" hidden></p>
     </section>
@@ -126,7 +128,9 @@
     </section>
   </main>
 
+  <script src="/shared/vendor/supabase.js"></script>
   <script src="/shared/common.js"></script>
+  <script src="/shared/auth.js"></script>
   <script src="/shared/staff.js"></script>
   <script src="/staff/portal.js"></script>
   <script src="/staff/studio/studio.js"></script>

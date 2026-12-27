@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#c9945a">
+  <meta name="theme-color" content="#3570c6">
   <meta name="description" content="Your IT help desk, on demand. Ask about VPN, passwords, MFA, Wi-Fi or tickets and get answers from your company's own documents, with the source shown.">
   <title>Agentic RAG | IT Answers Without Guesswork</title>
   <link rel="icon" href="/assets/pixel-bot.png" type="image/png">
@@ -31,49 +31,43 @@
     </defs>
   </svg>
 
-  <div class="l-wrap">
+  <main class="l-wrap">
     <!-- Hero -->
     <section class="l-section l-hero" id="hero">
-      <div style="text-align: center;">
-        <span class="kicker">Company Knowledge First • Web Only When Needed</span>
-      </div>
       <div class="hero-head">
-        <h1 class="pixel-title"><span class="navy">Answers</span> Without<br>Guesswork</h1>
-        <p>Your IT help desk, on demand. Ask about VPN, passwords, MFA, Wi-Fi or tickets. Answers come from your company's own documents, with the source shown.</p>
-        <div class="hero-cta"><a class="cta-btn yellow" href="/chat/">Open the Chat</a></div>
-                <div class="sticker float-1 s-bot"><img src="/assets/pixel-bot.png" alt="Pixel robot"></div>
+        <div class="sticker float-1 s-bot"><img src="/assets/pixel-bot.png" width="360" height="360" alt=""></div>
+        <h1 class="pixel-title"><span class="accent">Answers</span> Without<br>Guesswork</h1>
+        <p>Your IT help desk, on demand. Ask about VPN, passwords, MFA, Wi-Fi or tickets. It answers from your company's documents first, shows its sources, and says when it can't confirm something.</p>
+        <div class="hero-cta">
+          <a class="cta-btn yellow" href="/chat/">Open the Chat</a>
+          <a class="see-how" href="#synthesis">See how it works</a>
+        </div>
+        <p class="cta-note">You'll sign in first.</p>
       </div>
 
       <div class="collage">
-        <div class="win" role="img" aria-label="Example of a question being answered from a company document">
+        <div class="win" id="hp-win" role="group" aria-label="Example of a question being answered">
           <div class="win-bar">
             <span>ask_copilot.exe</span>
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
           </div>
-          <div class="win-body" aria-hidden="true">
-            <div class="row you"><span class="who">You</span><p id="hp-q"></p></div>
-            <ol class="hp-steps" id="hp-steps"></ol>
-            <div class="row ai"><span class="who">Copilot</span>
-              <div>
-                <p id="hp-a"></p>
-                <span class="chip" id="hp-src"></span>
-              </div>
-            </div>
-          </div>
+          <div class="win-body" id="hp-body" aria-hidden="true"></div>
+          <p class="sr-only" id="hp-sr"></p>
           <div class="win-foot">
             <span class="tag">Example</span>
+            <button class="hp-pause" id="hp-pause" type="button">Pause</button>
             <div class="dots-nav" id="hp-dots"></div>
           </div>
         </div>
-        <div class="sticker float-2 s-bulb"><img src="/assets/lightbulb.png" alt="Idea light bulb"></div>
-        <div class="sticker float-1 s-creature"><img src="/assets/pixel-creature.png" alt="Pixel creature with a laptop"></div>
-        <div class="sticker float-3 s-circuit"><img src="/assets/circuit-board.png" alt="Green circuit board"></div>
+        <div class="sticker float-2 s-bulb"><img src="/assets/lightbulb.png" width="360" height="360" alt=""></div>
+        <div class="sticker float-1 s-creature"><img src="/assets/pixel-creature.png" width="360" height="360" alt=""></div>
+        <div class="sticker float-3 s-circuit"><img src="/assets/circuit-board.png" width="299" height="300" alt=""></div>
       </div>
 
       <ul class="facts">
-        <li><b>Company documents first</b><span>Answers start from your own IT guides.</span></li>
-        <li><b>Sources on every answer</b><span>See exactly which document it came from.</span></li>
-        <li><b>Says so when unsure</b><span>No evidence, no guess. It tells you what it could not confirm.</span></li>
+        <li class="ok"><b>Company documents first</b><span>Answers start from your own IT guides. The web only when needed.</span></li>
+        <li class="web"><b>Sources shown</b><span>See which documents or web pages an answer used.</span></li>
+        <li class="no"><b>Says so when unsure</b><span>No evidence, no guess. It tells you what it could not confirm.</span></li>
       </ul>
       <div class="tear back up" aria-hidden="true"></div>
       <div class="tear front up" aria-hidden="true"></div>
@@ -82,8 +76,8 @@
     <!-- Agent flow -->
     <section class="l-section l-synth over" id="synthesis">
       <div class="section-head">
-        <h2 class="pixel-title">A Step-by-Step Agent</h2>
-        <p>Route, search, grade, retry. Then answer.</p>
+        <h2 class="pixel-title">How It Answers</h2>
+        <p>It searches, checks what it found, tries once more if needed, then answers.</p>
       </div>
 
       <div class="handheld-wrap">
@@ -102,7 +96,7 @@
                   <p class="lcd-prompt"><b>$ question:</b> <span id="lcd-question"></span></p>
                   <div class="lcd-steps" id="lcd-steps"></div>
                 </div>
-                <div class="lcd-result">
+                <div class="lcd-result" id="lcd-result">
                   <b id="lcd-result-title"></b>
                   <p id="lcd-result-text"></p>
                 </div>
@@ -110,17 +104,15 @@
               <div class="lcd-foot" id="lcd-foot"></div>
             </div>
             <div class="hh-side">
-              <small>Try it</small>
-              <a class="round-btn" href="/chat/" aria-label="Open the chat" title="Open the chat">A</a>
-              <a class="round-btn" href="#vectors" aria-label="Learn how the knowledge base works" title="Learn more">B</a>
-              <small>Learn more</small>
+              <a class="pad" href="/chat/"><span class="round-btn" aria-hidden="true">A</span><small>Open chat</small></a>
+              <a class="pad" href="#vectors"><span class="round-btn" aria-hidden="true">B</span><small>Knowledge base</small></a>
             </div>
           </div>
-          <div class="hh-brand">Use ▲ ▼ to see three real paths • Company documents first</div>
+          <div class="hh-brand">Press ▲ ▼ to try three example questions</div>
         </div>
-        <div class="sticker float-2 s-bill"><img src="/assets/pointing-bill.png" alt="Banknote portrait pointing down at the example"></div>
-        <div class="sticker float-1 s-scholar"><img src="/assets/scholar-laptop.png" alt="Marble scholar typing on a laptop"></div>
-        <div class="sticker float-3 s-ghost"><img src="/assets/ghost.png" alt="Pixel ghost"></div>
+        <div class="sticker float-2 s-bill"><img src="/assets/pointing-bill.png" width="360" height="360" loading="lazy" decoding="async" alt=""></div>
+        <div class="sticker float-1 s-scholar"><img src="/assets/scholar-laptop.png" width="360" height="312" loading="lazy" decoding="async" alt=""></div>
+        <div class="sticker float-3 s-ghost"><img src="/assets/ghost.png" width="276" height="360" loading="lazy" decoding="async" alt=""></div>
       </div>
       <div class="tear back down" aria-hidden="true"></div>
       <div class="tear front down" aria-hidden="true"></div>
@@ -144,7 +136,7 @@
             <div class="crt-glass">
               <div>
                 <p class="yellow">[ INDEXED_DOCUMENTS ]</p>
-                <p>█ vpn-remote-access-guide.md</p>
+                <p class="match">█ vpn-remote-access-guide.md</p>
                 <p>█ password-policy-and-reset.md</p>
                 <p>█ mfa-policy-and-setup.md</p>
                 <p>█ ticket-priorities-slas-and-escalation.md</p>
@@ -158,18 +150,14 @@
               <span>IT Support Copilot</span>
             </div>
           </div>
-          <div class="sticker float-2 s-shades"><img src="/assets/statue-sunglasses.png" alt="Marble statue with sunglasses reading a book"></div>
-          <div class="bubble">«Every answer lists the documents it came from»</div>
+          <div class="sticker float-2 s-shades"><img src="/assets/statue-sunglasses.png" width="360" height="240" loading="lazy" decoding="async" alt=""></div>
+          <div class="bubble">«Answers from documents list where they came from»</div>
         </div>
 
         <div class="copy-side">
           <div class="card-white">
             <h3>How Evidence Is Checked</h3>
             <p>Every question is searched in the company knowledge base first. A grader then decides whether that evidence is good enough. If it is weak and the topic is public, the agent searches the web and says so. If it is still weak, it rewrites the question once and tries again, instead of guessing.</p>
-          </div>
-          <div class="minis" aria-hidden="true">
-            <div class="mini float-1" style="--rot: -6deg;"><img src="/assets/brain-mind.png" alt=""></div>
-                        <div class="mini float-3" style="--rot: 6deg;"><img src="/assets/einstein.png" alt=""></div>
           </div>
           <div class="feat-grid">
             <div class="feats">
@@ -182,15 +170,21 @@
                 <p>Weak evidence triggers one query rewrite. If it is still weak, the reply says what could not be confirmed.</p>
               </div>
             </div>
-            <div class="brick" aria-label="Safety rules">
-              <div class="t">Safety Rules 3 in 1</div>
-              <div class="lcd-mini">
-                <p class="b">PRIVATE Q TO WEB: NO</p>
-                <p class="b">PASSWORDS SHOWN: NO</p>
-                <p class="b">WEB NOTICE: ALWAYS</p>
-                <p style="font-size: 8px; margin-top: 4px;">RULES ENFORCED IN CODE</p>
+            <div class="brick-col">
+              <div class="minis" aria-hidden="true">
+                <div class="mini float-1"><img src="/assets/brain-mind.png" width="360" height="360" loading="lazy" decoding="async" alt=""></div>
+                <div class="mini float-3"><img src="/assets/einstein.png" width="360" height="360" loading="lazy" decoding="async" alt=""></div>
               </div>
-              <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              <div class="brick" role="group" aria-label="Safety rules">
+                <div class="t">Safety Rules 3 in 1</div>
+                <div class="lcd-mini">
+                  <p>PRIVATE Q TO WEB: OFF*</p>
+                  <p>PASSWORDS: AI TOLD NO</p>
+                  <p>WEB NOTICE: ALWAYS</p>
+                  <p class="fine">*UNLESS YOU TURN WEB ON</p>
+                </div>
+                <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              </div>
             </div>
           </div>
         </div>
@@ -198,9 +192,8 @@
 
       <div class="flow">
         <div class="flow-head">
-          <span class="flow-kicker">Behind the scenes</span>
           <h3 class="pixel-title">How a question travels</h3>
-          <p>Every message takes one of four routes. Pick one and watch the agent decide, step by step.</p>
+          <p>Behind the scenes, every message takes one of four routes. Pick one and watch the agent decide, step by step.</p>
         </div>
         <div class="win flow-win" id="fl-win">
           <div class="win-bar">
@@ -218,8 +211,12 @@
           <div class="flow-cap" id="fl-cap">
             <div class="cap-main">
               <div class="cap-meta"><span id="fl-step"></span><span class="pips" id="fl-pips"></span></div>
-              <h4 id="fl-title"></h4>
-              <p id="fl-text"></p>
+              <div class="cap-body" id="fl-body">
+                <div>
+                  <h4 id="fl-title"></h4>
+                  <p id="fl-text"></p>
+                </div>
+              </div>
             </div>
             <div class="cap-chips">
               <span class="fl-chip code" id="fl-fn"></span>
@@ -230,23 +227,24 @@
         </div>
       </div>
 
-      <div class="sticker float-2 s-brainmenu"><img src="/assets/brain-menu.png" alt="Brain with an Update menu"></div>
+      <div class="sticker float-2 s-brainmenu"><img src="/assets/brain-menu.png" width="360" height="360" loading="lazy" decoding="async" alt=""></div>
       <div class="tear back down sage" aria-hidden="true"></div>
       <div class="tear front down sage" aria-hidden="true"></div>
     </section>
 
     <!-- Call to action -->
     <section class="l-cta" id="deploy">
-      <div class="sticker float-1 s-astro"><img src="/assets/astronaut.png" alt="Astronaut floating"></div>
+      <div class="sticker float-1 s-astro"><img src="/assets/astronaut.png" width="360" height="360" loading="lazy" decoding="async" alt=""></div>
       <h2 class="pixel-title">Ask Your First Question</h2>
-      <p class="lead">Ask about VPN access, passwords, MFA, tickets and more. Every answer shows where it came from.</p>
+      <p class="lead">Ask about VPN access, passwords, MFA, tickets and more. Answers list their sources, or say what could not be confirmed.</p>
       <div class="cta-row">
         <a class="cta-btn yellow" href="/chat/">Open the Chat</a>
       </div>
-      <div class="sticker float-2 s-chatbot"><img src="/assets/chat-bot.png" alt="Chat robot with a speech bubble"></div>
+      <p class="cta-note">You'll sign in first.</p>
+      <div class="sticker float-2 s-chatbot"><img src="/assets/chat-bot.png" width="360" height="343" loading="lazy" decoding="async" alt=""></div>
       <div class="l-foot">Agentic RAG • IT Support Copilot • <a href="/staff/overview/">IT staff: open the Staff Portal</a></div>
     </section>
-  </div>
+  </main>
 
   <script src="/landing/landing.js"></script>
   <script src="/landing/flow.js"></script>

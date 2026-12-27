@@ -7,7 +7,9 @@
 -- Who is who in the database:
 --   anon           = nobody signed in (the publishable key alone)      -> no access at all
 --   authenticated  = a signed-in user (publishable key + their token)  -> sees and changes only their own rows
---   service_role   = the secret key, which skips every rule below      -> the app only READS messages with it, for the Staff Portal
+--   service_role   = the secret key, which skips every rule below      -> the app does not use it on these tables (only check.py)
+--
+-- Run access_schema.sql after this file: it adds that the sign-in must still be live, and the roles staff need.
 
 -- One row per chat ---------------------------------------------------------------------------------------------
 create table if not exists public.conversations (

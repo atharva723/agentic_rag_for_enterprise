@@ -26,20 +26,20 @@ const portal = (() => {
     fallback_answer: "Answer, not confirmed",
   }; // the steps of the agent's graph (app/agent/graph.py), as the audit log names them
 
-  // GET /api/staff/<path> with the admin key. A key the server no longer accepts locks the page again (staff.js asks for it, then the page
-  // loads itself again). It never throws: a failure comes back as { ok: false, status, body }, like call().
+  // GET /api/staff/<path> as the signed-in staff member (call() adds the sign-in; the emergency key goes along when one is used). A refused
+  // key locks the page again. It never throws: a failure comes back as { ok: false, status, body }, like call().
   async function get(path, params = {}) {
     const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== "" && value != null)).toString();
     const reply = await call(`/api/staff/${path}${query ? `?${query}` : ""}`, { headers: adminHeaders() }, 30_000);
-    if (reply.status === 401) staff.lock("The admin key was not accepted. Enter it again to carry on.");
+    if (reply.status === 401) staff.lock("Your access ended. Sign in again, or enter the admin key again.");
     return reply;
   }
 
-  // POST /api/staff/<path> with the admin key. Like get(), a refused key locks the page.
+  // POST /api/staff/<path>, like get(): a refused key locks the page.
   async function post(path, body) {
     const headers = { ...adminHeaders(), "Content-Type": "application/json" };
     const reply = await call(`/api/staff/${path}`, { method: "POST", headers, body: JSON.stringify(body) }, 30_000);
-    if (reply.status === 401) staff.lock("The admin key was not accepted. Enter it again to carry on.");
+    if (reply.status === 401) staff.lock("Your access ended. Sign in again, or enter the admin key again.");
     return reply;
   }
 
@@ -194,7 +194,6 @@ const portal = (() => {
       const column = el(opens ? "a" : "div", "", { className: "col", title: words });
       if (opens) {
         column.href = link(day.date);
-        column.setAttribute("data-staff", "");
         column.setAttribute("aria-label", words);
       }
       const stack = el("div", "", { className: "stack" });

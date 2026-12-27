@@ -88,7 +88,6 @@ async function loadPeople() {
 
 function staffLink(href, text) {
   const link = el("a", "", { className: "link-cell", href });
-  link.setAttribute("data-staff", ""); // staff.js asks for the admin key first when the tab has none
   if (text) link.append(el("span", text, { className: "clamp" }));
   return link;
 }
@@ -262,9 +261,7 @@ $("clear").addEventListener("click", () => {
 });
 $("refresh").addEventListener("click", () => !isBusy("#refresh") && loadList());
 $("more").addEventListener("click", () => nextCursor != null && !isBusy("#more") && loadList(true));
-$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
-
-// The page stays hidden until the server accepts the admin key, and loads itself each time it opens.
+// The page stays hidden until staff.js has checked who is signed in.
 staff.guard(() => {
   loadPeople();
   loadList();

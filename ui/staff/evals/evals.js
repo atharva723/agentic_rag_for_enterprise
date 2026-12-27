@@ -504,11 +504,10 @@ $("run").addEventListener("click", startRun);
 $("sync").addEventListener("click", syncRuns);
 $("f-kind").addEventListener("change", showRuns);
 $("refresh").addEventListener("click", () => !isBusy("#refresh") && loadList());
-$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
 $("detail-close").addEventListener("click", () => sheet.close());
 sheet.addEventListener("click", (event) => event.target === sheet && sheet.close()); // a click on the dimmed page behind it
 
-// The page stays hidden until the server accepts the admin key, and loads itself each time it opens.
+// The page stays hidden until staff.js has checked who is signed in.
 staff.guard(() => {
   showHint();
   loadList();

@@ -1,19 +1,19 @@
-// Staff access. The staff pages (Overview, Executions, the Knowledge Base) open only for someone who has the admin key, and the server checks the key first.
-// - A link marked data-staff (Staff Portal, and the portal's menu) asks for the key on the spot and opens the page once the key is accepted.
-// - A staff page calls staff.guard(). It starts hidden (body.gated, with a #gate card in its place) and shows only after the server accepts the key.
-// The key stays in this tab's session storage (adminKey in common.js) and goes only to our own server. All this keeps the page away from
-// people without the key. The real lock is on the server: uploads and the question log answer 401 without it.
+// Staff access. A staff page starts hidden (body.gated, with a #gate card in its place) and shows once the person is signed in with a staff
+// or admin account (an admin also enters a two-step code). An employee can ask for staff access from the card. This only keeps the page away:
+// the real lock is on the server and in the database.
+// The emergency admin key (off unless ADMIN_API_KEY is set) is the way in when accounts cannot be used. It stays in this tab only.
+// body[data-role="staff"] hides what only an admin may do (.admin-only). The Users menu link (data-users) shows for admin accounts, with the
+// number of people waiting for access.
 
 const staff = (() => {
-  const STAFF_TEXT = "The Staff Portal is for IT staff. Enter the admin key to open it.";
-
   let ui = null; // the key dialog, built the first time it is needed
   let waiting = null; // the open dialog's answer: true once the server accepted the key, false if the person backed out
   let settle = null; // resolves `waiting`
   let whenOpen = null; // what a staff page runs each time it opens
+  let askButton = null; // an employee's "Request staff access" button
 
-  // Asks the server whether this is the admin key, through the cheapest staff-only route (it reads one small file and changes nothing). A plain
-  // fetch, not call(): on the chat page call() would take a wrong key's 401 for an ended sign-in and sign the person out.
+  // Asks the server whether this is the emergency key, through the cheapest staff-only route (it reads one small file and changes nothing).
+  // A plain fetch, not call(), so a wrong key can never sign the person out of their account.
   async function check(key) {
     try {
       const res = await fetch("/api/staff/evals/status", { headers: { "X-Admin-Key": key }, signal: AbortSignal.timeout?.(15_000) });
@@ -43,9 +43,9 @@ const staff = (() => {
     const row = el("div", "", { className: "row" });
     row.append(cancel, submit);
     const form = el("form");
-    form.append(el("p", "This part of the app is for IT staff. Enter the admin key to continue. It is kept only in this browser tab."), el("label", "Admin key", { htmlFor: input.id }), input, note, row);
+    form.append(el("p", "For emergencies only, when staff accounts cannot be used. The key is kept only in this browser tab."), el("label", "Emergency admin key", { htmlFor: input.id }), input, note, row);
     const bar = el("div", "", { className: "bar-title" });
-    bar.append(el("span", "Staff access", { id: "staff-sheet-title" }), close);
+    bar.append(el("span", "Emergency access", { id: "staff-sheet-title" }), close);
     const sheet = el("dialog", "", { className: "sheet" });
     sheet.setAttribute("aria-labelledby", "staff-sheet-title");
     sheet.append(bar, form);
@@ -78,65 +78,111 @@ const staff = (() => {
   }
 
   // Opens the key dialog. Resolves true once the server has accepted the key (and it is kept for this tab), false if the person backs out.
-  function ask(note = "") {
+  function ask() {
     if (waiting) return waiting;
     ui ??= build();
     ui.input.value = "";
-    ui.say(note, note ? "bad" : "");
+    ui.say("");
     ui.sheet.showModal();
     ui.input.focus();
     return (waiting = new Promise((resolve) => (settle = resolve)));
   }
 
-  // ---- for a staff page: hidden until the server accepts the key ----
-
-  function showGate(text = STAFF_TEXT) {
-    $("gate-title").textContent = "Staff only";
+  function showGate(title, text) {
+    $("gate-title").textContent = title;
     $("gate-text").textContent = text;
     $("gate-actions").hidden = false;
     document.body.classList.add("gated");
   }
 
-  function reveal() {
+  // role: "admin", "staff" or "key" (the emergency key).
+  function reveal(role) {
+    document.body.dataset.role = role;
+    if (role === "admin") {
+      document.querySelectorAll("[data-users]").forEach((link) => (link.hidden = false));
+      call("/api/admin/users/requests").then((reply) => reply.ok && waitingCount(reply.body.items?.length));
+    }
     document.body.classList.remove("gated");
     document.querySelector(".page-nav [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the menu scrolls sideways: show the page we are on
     whenOpen?.();
   }
 
-  async function unlock(note = "") {
-    if (await ask(note)) reveal();
+  // How many people wait for staff access, beside the Users link.
+  function waitingCount(n) {
+    document.querySelectorAll("[data-users]").forEach((link) => (link.textContent = n ? `Users (${n})` : "Users"));
   }
 
   // Forgets the key and hides the page again.
   function lock(text) {
     adminKey.clear();
-    showGate(text);
+    showGate("Staff only", text);
   }
 
-  // The page starts hidden. `open` runs each time it opens: now, or after the key is entered again.
+  // What an employee sees: where their request for staff access stands, and a button to ask when they may.
+  function showRequest(request) {
+    const waiting = request?.status === "pending";
+    const tooSoon = new Date(request?.again_at ?? 0) > new Date();
+    showGate(
+      "Staff only",
+      waiting
+        ? `Your request was sent (${friendlyDate(request.requested_at)}). An admin will approve or reject it, so check back later.`
+        : tooSoon
+          ? `Your request was not approved. You can ask again after ${friendlyDate(request.again_at)}.`
+          : "Your account is an employee account. You can ask an admin for staff access.",
+    );
+    askButton?.remove();
+    if (waiting || tooSoon) return;
+    askButton = el("button", "Request staff access", { type: "button", className: "btn btn-primary" });
+    askButton.addEventListener("click", sendRequest);
+    $("gate-actions").prepend(askButton);
+  }
+
+  async function sendRequest() {
+    if (askButton.getAttribute("aria-disabled") === "true") return;
+    askButton.setAttribute("aria-disabled", "true");
+    const reply = await call("/api/me/staff-request", { method: "POST" });
+    askButton.setAttribute("aria-disabled", "false");
+    if (!reply.ok) return showGate("Staff only", problem(reply));
+    showRequest(reply.body.request);
+  }
+
+  async function byAccount() {
+    const blocked = await Auth.init();
+    if (blocked) return showGate(blocked.title, blocked.text);
+    if (!(await Auth.user())) return Auth.toLogin(); // and back here after signing in
+    Auth.watch();
+    const reply = await call("/api/me");
+    if (!reply.ok) return showGate("Staff only", problem(reply));
+    const { role, aal } = reply.body;
+    if (role === "user") {
+      const mine = await call("/api/me/staff-request");
+      return mine.ok ? showRequest(mine.body.request) : showGate("Staff only", problem(mine));
+    }
+    if (role === "admin" && aal !== "aal2") {
+      showGate("Two-step sign-in", "Admin accounts need a code from an authenticator app.");
+      const box = el("div");
+      $("gate-actions").before(box); // the code form sits above the ways out
+      const result = await Auth.twoStep(box);
+      if (result.error) return showGate("Two-step sign-in", result.error);
+    }
+    reveal(role);
+  }
+
+  // The page starts hidden. `open` runs each time it opens.
   async function guard(open) {
     whenOpen = open;
-    $("gate-key").addEventListener("click", () => unlock());
-    const saved = adminKey.get();
-    let note = "";
-    if (saved) {
-      const reply = await check(saved);
-      if (reply.ok) return reveal();
-      if (reply.status === 401) adminKey.clear(); // a key the server no longer accepts
-      note = reply.status === 401 ? "The saved key was not accepted. Enter it again." : problem(reply);
-    }
-    showGate();
-    unlock(note);
+    $("gate-key").addEventListener("click", async () => {
+      if (await ask()) reveal("key");
+    });
+    $("lock-btn").addEventListener("click", () => {
+      if (!adminKey.get()) return Auth.signOut();
+      adminKey.clear();
+      location.reload();
+    });
+    if (adminKey.get() && (await check(adminKey.get())).ok) return reveal("key");
+    adminKey.clear(); // a key the server no longer accepts
+    await byAccount();
   }
 
-  // A plain click on a staff link asks for the key first. A new-tab click opens the page, and the page asks for itself.
-  document.addEventListener("click", async (event) => {
-    const link = event.target.closest?.("a[data-staff]");
-    const plain = event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
-    if (!link || !plain || event.defaultPrevented || adminKey.get()) return;
-    event.preventDefault();
-    if (await staff.ask()) location.href = link.href;
-  });
-
-  return { ask, check, guard, lock };
+  return { check, guard, lock, waitingCount };
 })();

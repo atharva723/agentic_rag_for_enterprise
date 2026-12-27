@@ -68,13 +68,11 @@ function actionsBlock(run) {
   }
   if (run.outcome === "unconfirmed") { // only missing knowledge is fixed by a document
     const add = el("a", "Add document", { className: "btn", href: `/staff/kb/?add=1&for=${encodeURIComponent(run.question.slice(0, 300))}`, title: "Add a document that answers this" });
-    add.setAttribute("data-staff", "");
     box.append(add);
   }
   box.append(button("Copy ID", (node) => copy(String(run.id), node), { title: `Execution ${run.id}` }));
   if (asObjects(run.steps).length) { // no steps recorded, no path to draw
     const map = el("a", "Show on map", { className: "btn", href: `/staff/studio/?run=${run.id}`, title: "See the path of this question on the workflow map" });
-    map.setAttribute("data-staff", "");
     box.append(map);
   }
   return box;
@@ -296,7 +294,5 @@ try {
 }
 $("copy-chat").addEventListener("click", () => chatId && copy(chatId, $("copy-chat-label")));
 $("refresh").addEventListener("click", () => !isBusy("#refresh") && loadChat());
-$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
-
-// The page stays hidden until the server accepts the admin key, and loads itself each time it opens.
+// The page stays hidden until staff.js has checked who is signed in.
 staff.guard(() => loadChat());

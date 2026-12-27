@@ -45,5 +45,4 @@ async function refreshHealth(fresh = false) {
 }
 
 $("refresh").addEventListener("click", () => refreshHealth(true));
-$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
-staff.guard(() => refreshHealth()); // the page stays hidden until the server accepts the admin key, and loads itself each time it opens
+staff.guard(() => refreshHealth()); // the page stays hidden until staff.js has checked who is signed in

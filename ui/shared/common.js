@@ -32,7 +32,7 @@ async function authedFetch(url, options, timeout) {
   const token = withAuth ? await Auth.token() : "";
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(url, { ...options, headers, signal: AbortSignal.timeout?.(timeout) });
-  if (withAuth && res.status === 401) Auth.expired();
+  if (withAuth && res.status === 401 && !headers.get("X-Admin-Key")) Auth.expired(); // a wrong emergency key must not sign anyone out
   return res;
 }
 
@@ -131,7 +131,7 @@ const save = (key, value) => {
   }
 };
 
-// The admin key lives only in this tab's session storage and is sent only to our own server.
+// The emergency admin key, if one is used, lives only in this tab's session storage and is sent only to our own server.
 const adminKey = {
   get: () => sessionStorage.getItem("rag.adminKey") || "",
   set: (value) => sessionStorage.setItem("rag.adminKey", value),

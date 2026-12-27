@@ -96,8 +96,10 @@ def isolated(supabase):
 
 @pytest.fixture
 def published(supabase, key):
-    """Supabase publishes the public half of `key`."""
+    """Supabase publishes the public half of `key`, and its database says the sign-in is live."""
     supabase.payload = {"keys": [jwk(key)]}
+    live = {"live": True, "role": "user", "only_admin": False}
+    supabase.router = lambda request: httpx.Response(200, json=live if request.url.path == "/rest/v1/rpc/my_access" else supabase.payload)
     return supabase
 
 
@@ -294,7 +296,7 @@ def bearer(login_token):
 
 def test_me_with_a_good_token_gives_the_id_and_email(published, key):
     reply = web.get("/api/me", headers=bearer(token(key)))
-    assert reply.status_code == 200 and reply.json() == {"id": USER, "email": EMAIL}
+    assert reply.status_code == 200 and reply.json() == {"id": USER, "email": EMAIL, "role": "user", "aal": "aal1"}
 
 
 def test_me_without_a_token_asks_for_a_sign_in_and_calls_nobody(published):

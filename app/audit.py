@@ -12,7 +12,8 @@ tell the saved answer from a message the person wrote there themselves. A row wr
 the path and the source (and who asked, once accounts existed). A file made by an older version is upgraded in place, so it keeps its rows.
 
 Rows older than AUDIT_RETENTION_DAYS (90 by default) are deleted, here and in Supabase: when the server starts, and each time a question is
-saved. The log holds every question as typed, so it should not be kept for ever. Deleting a chat does not delete its audit rows.
+saved. The log holds every question as typed, so it should not be kept for ever. Deleting a chat does not delete its audit rows. Deleting an
+account does: erase_person() removes all of them.
 Wherever a person is waiting, writing is best effort: a problem with the log is a warning, and never costs them their answer.
 """
 import hashlib
@@ -82,6 +83,8 @@ BATCH = 100  # records per request to Supabase
 SYNC_EVERY = 60  # seconds between tries when nothing wakes the worker sooner
 PRUNE_EVERY = 86_400  # seconds between clean-ups of the Supabase tables
 BACKGROUND = True  # the tests switch this off, and call ship_pending() themselves
+
+_erased: set[str] = set()  # accounts being deleted, so nothing new is logged about them
 
 
 def _now() -> str:
@@ -172,6 +175,8 @@ def write_audit(
     answer: str | None = None,
 ) -> None:
     """Save one record. Raises if the file cannot be written: a caller that has a person waiting uses Run, which never does."""
+    if user_id in _erased:  # their account was deleted while this answer was being made
+        return
     with closing(connect()) as con, con:
         con.execute(
             "INSERT INTO query_audit (created_at, question, source_used, trace_json, user_id, conversation_id, uid, status, latency_ms,"
@@ -567,3 +572,34 @@ def sync_status() -> dict:
                 waiting += con.execute(f"SELECT COUNT(*) FROM {table} WHERE shipped_at IS NULL AND ship_error IS NULL").fetchone()[0]
                 refused += con.execute(f"SELECT COUNT(*) FROM {table} WHERE ship_error IS NOT NULL").fetchone()[0]
     return {"enabled": audit_store.enabled(), "waiting": waiting, "refused": refused, "last_copied_at": _state["copied_at"], "problem": _state["problem"]}
+
+
+# ---- one person's records -------------------------------------------------------------------------------------------------------
+
+
+def records_of(user_id: str) -> list[dict]:
+    """This person's logged questions, oldest first, for the copy of their data they can download."""
+    if not get_settings().audit_db.exists():
+        return []
+    with closing(connect()) as con:
+        rows = con.execute(
+            "SELECT created_at, conversation_id, question, source_used, status FROM query_audit WHERE user_id = ? ORDER BY id", (user_id,)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def erase_person(user_id: str) -> None:
+    """Delete everything logged about one person, in Supabase and here. Raises if either cannot be done, so the account is kept for another try."""
+    _erased.add(user_id)
+    try:
+        with _ship_lock:  # so a copy in progress cannot put a record back
+            audit_store.delete_person(user_id)
+            if get_settings().audit_db.exists():
+                with closing(connect()) as con:
+                    con.execute("PRAGMA secure_delete = ON")  # overwrite the deleted text in the file, not only unlink it
+                    with con:
+                        con.execute("DELETE FROM query_audit WHERE user_id = ?", (user_id,))
+                        con.execute("DELETE FROM reviews WHERE run_id NOT IN (SELECT id FROM query_audit)")
+    except Exception:
+        _erased.discard(user_id)
+        raise

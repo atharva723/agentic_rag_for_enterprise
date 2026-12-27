@@ -62,7 +62,6 @@ function showUsage({ usage, latency }) {
     tone: usage.limit && tokens >= usage.limit * 0.8 ? "warn" : "kb",
   }));
   const slowest = latency.slowest_id == null ? null : el("a", portal.duration(latency.slowest_ms), { className: "chip-link", href: `/staff/sessions/view/?run=${latency.slowest_id}` });
-  slowest?.setAttribute("data-staff", "");
   const speed = portal.facts([
     ["Average answer", latency.average_ms == null ? "–" : portal.duration(latency.average_ms)],
     ["Slowest", slowest ?? "–"],
@@ -73,7 +72,6 @@ function showUsage({ usage, latency }) {
 function showRecent(report) {
   const open = (item) => {
     const link = el("a", "", { className: "link-cell", href: portal.viewUrl(item) });
-    link.setAttribute("data-staff", "");
     return link;
   };
   $("recent-rows").replaceChildren(...report.recent.map((item) => portal.row(item, { open })));
@@ -133,10 +131,8 @@ $("refresh").addEventListener("click", () => {
   refreshHealth();
   refreshOverview();
 });
-$("lock-btn").addEventListener("click", () => staff.lock("The Staff Portal is locked. Enter the admin key to open it again."));
-
-// The page stays hidden until the server accepts the admin key, and loads itself each time it opens. The services are checked alongside the
-// numbers, not before them: a slow service must not hold the numbers back.
+// The page stays hidden until staff.js has checked who is signed in. The services are checked alongside the numbers, not before them: a slow
+// service must not hold the numbers back.
 staff.guard(() => {
   refreshHealth();
   refreshOverview();

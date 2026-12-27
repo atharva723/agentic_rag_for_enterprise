@@ -108,6 +108,10 @@ button[aria-disabled="true"] { cursor: progress; opacity: 0.6; }
 }
 .btn-primary:hover:not([aria-disabled="true"]) { background: var(--primary); }
 .btn-soft { background: var(--surface); box-shadow: none; }
+.btn-danger { border-color: var(--ink); font-weight: 700; background: var(--error); color: #fff; box-shadow: 2px 2px 0 var(--ink); }
+.btn-danger:hover:not([aria-disabled="true"]) { background: var(--on-error-container); }
+.link-btn { display: inline-flex; align-items: center; gap: 4px; font: 400 11px var(--font-mono); color: var(--outline); }
+.link-btn:hover { color: var(--on-surface); }
 .field {
   width: 100%; padding: 8px 12px; font-size: 12px; border: 1px solid var(--ink-20); border-radius: 4px;
   background: var(--white); box-shadow: 1px 1px 0 var(--ink);
@@ -238,6 +242,16 @@ body:not(.gated) .gate { display: none; }
 .gate .row { display: flex; gap: 8px; margin-top: 8px; }
 .card-note { padding: 8px 10px; border-left: 2px solid #b45309; background: #fff8e6; font: 400 12px var(--font-mono); color: var(--on-variant); }
 .auth-card > p { text-align: center; margin-top: 4px; }
+
+/* Two-step sign-in (auth.js draws it) and what each role may see (staff.js sets body[data-role]) */
+.two-step { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 320px; margin: 8px auto 0; text-align: center; }
+.two-step p { font-size: 13px; color: var(--on-variant); overflow-wrap: anywhere; }
+.two-step .qr { width: 180px; height: 180px; background: #fff; }
+.two-step label { font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; }
+.two-step .field { text-align: center; font: 700 18px var(--font-mono); letter-spacing: 0.3em; }
+.staff-only { display: none; }
+body[data-role="staff"] .staff-only { display: inline; }
+body[data-role="staff"] .admin-only { display: none !important; }
 
 /* Panels and lists */
 

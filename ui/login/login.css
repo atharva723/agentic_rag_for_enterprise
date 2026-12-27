@@ -7,6 +7,7 @@
 .auth-card .switcher button { flex: 1; justify-content: center; }
 .panel form .hint { margin: -4px 0 0; font: 400 11px var(--font-mono); color: var(--outline); }
 .panel .switcher button { padding: 3px 10px; }
+#forgot { align-self: flex-end; text-decoration: underline; text-underline-offset: 2px; }
 
 @media (max-width: 767px) {
   .auth-main { padding: 24px 12px 48px; }

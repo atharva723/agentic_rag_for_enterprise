@@ -42,11 +42,11 @@
     </div>
 
     <div class="topbar-group">
-      <a class="staff-link" href="/staff/overview/" data-staff>
+      <a class="staff-link" href="/staff/overview/">
         <span class="ms ms-sm" aria-hidden="true">monitoring</span>
         <span>Staff Portal</span>
       </a>
-      <a class="avatar" href="/staff/health/" data-staff aria-label="System Health"><img src="/assets/astronaut.png" alt=""></a>
+      <a class="avatar" href="/account/" aria-label="Your account"><img src="/assets/astronaut.png" alt=""></a>
     </div>
   </header>
 
@@ -62,9 +62,10 @@
       <div class="sidebar-foot">
         <div class="account">
           <span class="who"><span class="ms ms-sm" aria-hidden="true">account_circle</span><span class="truncate" id="account-email"></span></span>
+          <a class="link-btn" href="/account/">Account</a>
           <button class="link-btn" id="sign-out" type="button">Sign out</button>
         </div>
-        <a class="staff-card" href="/staff/overview/" data-staff>
+        <a class="staff-card" href="/staff/overview/">
           <span><span class="ms ms-sm" aria-hidden="true">monitoring</span>Staff Portal</span>
           <small>Monitor and manage</small>
         </a>
@@ -192,7 +193,6 @@
   <script src="/shared/vendor/supabase.js"></script>
   <script src="/shared/common.js"></script>
   <script src="/shared/auth.js"></script>
-  <script src="/shared/staff.js"></script>
   <script src="/chat/chat.js"></script>
 </body>
 </html>

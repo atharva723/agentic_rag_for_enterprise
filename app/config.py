@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     rate_limit_per_day: int = 20  # ...and in any 24 hours (about 60 to 100 questions a day fit the free AI plan, for everybody together). 0 = no limit
     groq_daily_tokens: int = 200_000  # the free plan's tokens per model per day, shown on the staff Overview. 0 = do not show a limit
 
-    admin_api_key: str = ""  # empty = the staff endpoints are switched off
+    admin_api_key: str = ""  # emergency backup key for the staff pages, for when accounts cannot be used. Empty (the default) = off
     upload_dir: Path = ROOT / "data" / "uploads"
     kb_dir: Path = ROOT / "data" / "kb"  # the folder `python -m app.rag.ingest` loads; subfolders such as batch-1/ are read too
     audit_db: Path = ROOT / "data" / "audit.db"
@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""  # https://<project>.supabase.co (accounts and saved chats). Empty = no Supabase
     supabase_publishable_key: str = ""  # sb_publishable_...  Safe to show in a browser: row-level security in the database protects the data
-    supabase_secret_key: str = ""  # sb_secret_...  Skips row-level security. Only three files in app/supabase/ read it: audit_store.py (the locked audit tables), staff_reads.py (answers and emails for staff, read-only) and check.py (test users). Never sent to a page
+    supabase_secret_key: str = ""  # sb_secret_...  Skips row-level security. Only three files in app/supabase/ read it: audit_store.py (the locked audit tables), accounts.py (suspend and delete accounts) and check.py (test users). Never sent to a page
 
 
 @lru_cache

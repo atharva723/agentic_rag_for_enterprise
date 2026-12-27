@@ -276,11 +276,10 @@ def test_the_route_needs_the_admin_key():
     assert client.get("/api/staff/failures", headers={"Authorization": "Bearer a-real-looking-login-token"}).status_code == 401  # being signed in is not enough
 
 
-def test_the_route_is_off_when_no_admin_key_is_set_and_says_so(monkeypatch):
+def test_without_an_emergency_key_set_the_key_header_opens_nothing(monkeypatch):
     monkeypatch.setattr(get_settings(), "admin_api_key", "")
     for headers in ({}, {"X-Admin-Key": ""}, {"X-Admin-Key": "anything"}):  # an empty key must never match an empty header
-        res = client.get("/api/staff/failures", headers=headers)
-        assert res.status_code == 403 and "ADMIN_API_KEY" in res.json()["detail"]
+        assert client.get("/api/staff/failures", headers=headers).status_code == (403 if headers.get("X-Admin-Key") else 401)
 
 
 def test_the_route_serves_the_report():

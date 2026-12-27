@@ -1,9 +1,10 @@
-"""Is the Supabase project set up right? Run it after you edit .env, and again after you run supabase/schema.sql and supabase/audit_schema.sql.
+"""Is the Supabase project set up right? Run it after you edit .env, and again after you run the SQL files in supabase/.
 
     python -m app.supabase.check          a quick read-only check (a few calls, nothing is created)
     python -m app.supabase.check --full   also makes two throwaway users and proves, with their real login tokens, that sign-in
                                           works, that OUR server accepts the tokens and refuses forged ones, that saved chats work
-                                          through our routes, and that one user cannot see or change another user's chats.
+                                          through our routes, that one user cannot see or change another user's chats, that a normal
+                                          user cannot do staff or admin things, and that a signed-out token stops working.
                                           It also sends a marker record through our own audit-copy code and deletes it again
 
 Both check the two audit tables (supabase/audit_schema.sql): that our server can use them with the secret key and that nobody else can read
@@ -75,6 +76,11 @@ def quick() -> None:
             continue
         nothing = reply.status_code in (401, 403) or (reply.status_code == 200 and reply.json() == [])
         step(nothing, f"{table}: someone who is not signed in gets nothing", f"HTTP {reply.status_code}: the table is open to anyone. Run supabase/schema.sql again")
+
+    print("Roles and sign-ins (supabase/access_schema.sql)")
+    reply = request("POST", "/rest/v1/rpc/my_access", json={})  # the publishable key alone
+    if step(reply.status_code != 404, "the access functions exist", "run supabase/access_schema.sql in the Supabase SQL editor (the app needs it)"):
+        step(reply.status_code in (401, 403), "someone who is not signed in cannot call them", f"HTTP {reply.status_code}: run supabase/access_schema.sql again")
 
     print("Audit tables (supabase/audit_schema.sql)")
     audit_tables()
@@ -157,7 +163,7 @@ def login_tokens(ids: list[str], tokens: list[str], emails: list[str]) -> None:
     mini.include_router(account.router, prefix="/api")
     web, bearer = TestClient(mini), lambda token: {"Authorization": f"Bearer {token}"}
     me = web.get("/api/me", headers=bearer(ta))
-    step(me.status_code == 200 and me.json() == {"id": a, "email": emails[0]}, "GET /api/me with A's token answers with A's id and email", f"HTTP {me.status_code}: {me.text[:100]}")
+    step(me.status_code == 200 and me.json() == {"id": a, "email": emails[0], "role": "user", "aal": "aal1"}, "GET /api/me with A's token answers with A's id, email and role", f"HTTP {me.status_code}: {me.text[:100]}")
     step(web.get("/api/me").status_code == 401, "GET /api/me with no token answers 401")
     step(web.get("/api/me", headers=bearer(changed)).status_code == 401, "GET /api/me with a forged token answers 401")
     config = web.get("/api/config")
@@ -287,6 +293,32 @@ def audit_trail(admin, rest, rows, blocked, token: str) -> None:
         step(rows(admin("GET", "/rest/v1/query_audit", params=mine)) == [] and rows(admin("GET", "/rest/v1/ingest_log", params=mine_upload)) == [], "the check's own records are deleted again")
 
 
+def access_rules(user_id: str, token: str) -> None:
+    """The database's own role and sign-in rules, with the real token of a normal user who has a chat. Signing out is last."""
+    print("Roles and sign-ins (as a normal user)")
+
+    def ask(name, **args):
+        return request("POST", f"/rest/v1/rpc/{name}", token=token, json=args)
+
+    mine = ask("my_access")
+    step(mine.status_code == 200 and mine.json() == {"live": True, "role": "user", "only_admin": False}, "a new account is a normal user with a live sign-in", f"HTTP {mine.status_code}: {why(mine)}")
+    step(ask("staff_emails").status_code == 403, "a normal user cannot read other people's emails")
+    step(ask("admin_users").status_code == 403, "a normal user cannot list accounts")
+    step(ask("admin_requests").status_code == 403 and ask("admin_role_log").status_code == 403, "a normal user cannot see requests or the role history")
+    asked = ask("request_staff_access")
+    step(asked.status_code == 200 and asked.json().get("status") == "pending", "a normal user can ask for staff access", f"HTTP {asked.status_code}: {why(asked)}")
+    step(ask("admin_decide", p_user=user_id, p_approve=True).status_code == 403, "but cannot approve it")
+    for table, row in (("user_roles", {"user_id": user_id, "role": "admin"}), ("role_requests", {"user_id": user_id, "status": "approved"}), ("role_log", {"action": "made admin", "user_id": user_id})):
+        forced = request("POST", f"/rest/v1/{table}", token=token, json=row)
+        step(forced.status_code in (401, 403), f"nobody can write to {table} through the API", f"HTTP {forced.status_code}: run supabase/access_schema.sql again")
+    ended = ask("end_all_sessions")
+    step(ended.status_code < 300, "a user can sign out everywhere", f"HTTP {ended.status_code}: {why(ended)}")
+    after = ask("my_access")
+    step(after.status_code == 200 and after.json().get("live") is False, "after sign-out the same token is no longer a live sign-in", f"HTTP {after.status_code}: {why(after)}")
+    chats = request("GET", "/rest/v1/conversations", token=token, params={"select": "id"})
+    step(chats.status_code == 200 and chats.json() == [], "and it can read no chats", f"HTTP {chats.status_code}: run supabase/access_schema.sql again")
+
+
 def full() -> None:
     """Two throwaway users: sign-in, our server's token check, and a try at each other's chats. The secret key is used only to make
     and delete the users and to look behind the privacy rules."""
@@ -362,6 +394,7 @@ def full() -> None:
         step(rows(admin("GET", "/rest/v1/messages", params={"conversation_id": f"eq.{cid}"})) == [], "deleting a chat deletes its messages too (looked at with the secret key)")
         saved_chats(ids, tokens)
         audit_trail(admin, rest, rows, blocked, ta)
+        access_rules(b, tb)
     except Exception as exc:  # an odd reply or a dropped connection: say so, and still clean up below
         step(False, "the test stopped early", f"{type(exc).__name__}: {exc}")
     finally:
@@ -374,7 +407,7 @@ def full() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check that the Supabase project is set up right.")
-    parser.add_argument("--full", action="store_true", help="also make two test users and prove sign-in, our server's token check, and that users cannot reach each other's chats")
+    parser.add_argument("--full", action="store_true", help="also make two test users and prove sign-in, our server's token check, roles, and that users cannot reach each other's chats")
     args = parser.parse_args()
     try:
         quick()

@@ -505,11 +505,12 @@ def test_the_routes_need_the_admin_key(method, path, popen):
     assert popen == []  # a refused request starts nothing
 
 
-def test_the_routes_are_off_when_no_admin_key_is_set_and_say_so(monkeypatch, popen):
+def test_without_an_emergency_key_set_the_key_header_opens_nothing(monkeypatch, popen):
     monkeypatch.setattr(get_settings(), "admin_api_key", "")
     for method, path in ROUTES:
-        res = getattr(client, method)(f"/api/staff{path}", **({"json": {"level": "search"}} if method == "post" else {}), headers={"X-Admin-Key": ""})
-        assert res.status_code == 403 and "ADMIN_API_KEY" in res.json()["detail"], path
+        for key, status in (("", 401), ("anything", 403)):  # no key = sign in with a staff account
+            res = getattr(client, method)(f"/api/staff{path}", **({"json": {"level": "search"}} if method == "post" else {}), headers={"X-Admin-Key": key})
+            assert res.status_code == status, path
     assert popen == []
 
 

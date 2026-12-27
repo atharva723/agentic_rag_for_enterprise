@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import audit
-from app.api import account, admin, chat, control, conversations, streaming
+from app.api import account, admin, chat, control, conversations, streaming, users
 from app.config import ROOT, get_settings
 from app.headers import page_headers
 from app.rag import store
@@ -61,8 +61,8 @@ MAX_BODY_BYTES = admin.MAX_UPLOAD_BYTES + 1024 * 1024  # an upload at its limit,
 
 
 class BodyLimit:
-    """Stops reading a request after MAX_BODY_BYTES. The admin key and the sign-in are only checked once the body has arrived, so without this
-    anyone could make the server take in any amount."""
+    """Stops reading a request after MAX_BODY_BYTES. The sign-in is only checked once the body has arrived, so without this anyone could
+    make the server take in any amount."""
 
     def __init__(self, app):
         self.app = app
@@ -111,4 +111,5 @@ app.include_router(admin.router, prefix="/api")
 app.include_router(control.router, prefix="/api")
 app.include_router(account.router, prefix="/api")
 app.include_router(conversations.router, prefix="/api")
+app.include_router(users.router, prefix="/api")
 app.mount("/", PageFiles(directory=ROOT / "ui", html=True), name="ui")

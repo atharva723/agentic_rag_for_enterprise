@@ -217,11 +217,10 @@ def test_the_knowledge_base_routes_need_the_admin_key(pinecone, call):
 
 
 @pytest.mark.parametrize("call", [lambda **kw: client.get("/api/staff/kb", **kw), lambda **kw: client.delete("/api/documents/a.md", **kw)])
-def test_the_knowledge_base_routes_are_off_when_no_admin_key_is_set_and_say_so(pinecone, monkeypatch, call):
+def test_without_an_emergency_key_set_the_key_header_opens_nothing(pinecone, monkeypatch, call):
     monkeypatch.setattr(get_settings(), "admin_api_key", "")
     for headers in ({}, {"X-Admin-Key": ""}, {"X-Admin-Key": "anything"}):  # an empty key must never match an empty header
-        res = call(headers=headers)
-        assert res.status_code == 403 and "ADMIN_API_KEY" in res.json()["detail"]
+        assert call(headers=headers).status_code == (403 if headers.get("X-Admin-Key") else 401)
 
 
 def test_the_route_serves_the_report(pinecone):

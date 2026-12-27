@@ -36,11 +36,12 @@
       </div>
 
       <form id="auth-form">
-        <label for="email">Email</label>
+        <label for="email" id="email-label">Email</label>
         <input class="field" id="email" name="email" type="email" autocomplete="email" spellcheck="false" required>
-        <label for="password">Password</label>
+        <label for="password" id="password-label">Password</label>
         <input class="field" id="password" name="password" type="password" autocomplete="current-password" required>
         <p class="hint" id="password-hint" hidden>At least 8 characters.</p>
+        <button class="link-btn" id="forgot" type="button">Forgot password?</button>
         <button class="btn btn-primary" id="auth-submit" type="submit">Sign In</button>
         <p class="form-note" id="auth-note" role="status"></p>
         <button class="btn btn-soft" id="resend" type="button" hidden>Send the Email Again</button>

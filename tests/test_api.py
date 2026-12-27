@@ -18,10 +18,10 @@ client = TestClient(app)
 ADMIN = {"X-Admin-Key": "secret"}
 UI = ROOT / "ui"
 LOCAL_LINK = re.compile(r'(?:href|src)="(?!https?:|//|#|data:|mailto:)([^"#?]+)')  # a page, script, style or image on this site
-STAFF = ("overview", "sessions", "kb", "studio", "evals", "health")  # the menu pages: each is ui/staff/<name>/ with an index.html and <name>.js
+STAFF = ("overview", "sessions", "kb", "studio", "evals", "health", "users")  # the menu pages: each is ui/staff/<name>/ with an index.html and <name>.js
 CHAT_VIEW = "sessions/view"  # one chat in full: a page of its own, under Sessions in the menu
 STAFF_PAGES = {**{name: f"{name}.js" for name in STAFF}, CHAT_VIEW: "view.js"}  # each staff page and its own script
-FOLDERS = ("landing", "login", "chat", *(f"staff/{name}" for name in STAFF_PAGES))  # every page is a folder of ui/ with an index.html in it
+FOLDERS = ("landing", "login", "chat", "account", *(f"staff/{name}" for name in STAFF_PAGES))  # every page is a folder of ui/ with an index.html in it
 
 
 def address(folder: str) -> str:
@@ -54,21 +54,22 @@ def test_the_front_page_is_served_at_the_root():
     assert "<title>" in client.get("/").text
 
 
-STAFF_ROUTE = "/api/staff/evals/status"  # any staff route does: they all ask for the same key
+STAFF_ROUTE = "/api/staff/evals/status"  # any staff route does: they all need the same access
 
 
-def test_admin_routes_need_the_right_key():
+def test_the_emergency_key_opens_the_staff_routes():
     assert client.get(STAFF_ROUTE).status_code == 401
     assert client.get(STAFF_ROUTE, headers={"X-Admin-Key": "wrong"}).status_code == 401
     assert client.get(STAFF_ROUTE, headers=ADMIN).status_code == 200
 
 
-def test_admin_routes_are_off_when_no_key_is_set_and_say_so(monkeypatch):
+def test_the_emergency_key_is_off_unless_one_is_set(monkeypatch):
     monkeypatch.setattr(get_settings(), "admin_api_key", "")
-    for headers in ({}, {"X-Admin-Key": ""}, {"X-Admin-Key": "anything"}):  # an empty key must never match an empty header
-        res = client.get(STAFF_ROUTE, headers=headers)
-        assert res.status_code == 403 and "ADMIN_API_KEY" in res.json()["detail"]
-    assert client.post("/api/ingest", files={"file": ("a.md", b"# A")}).status_code == 403
+    for headers in ({}, {"X-Admin-Key": ""}):  # an empty key must never match an empty header
+        assert client.get(STAFF_ROUTE, headers=headers).status_code == 401
+    res = client.get(STAFF_ROUTE, headers={"X-Admin-Key": "anything"})
+    assert res.status_code == 403 and "switched off" in res.json()["detail"]
+    assert client.post("/api/ingest", files={"file": ("a.md", b"# A")}).status_code == 401
 
 
 def test_a_request_too_big_to_be_an_upload_is_refused_before_anyone_is_asked_who_they_are():
@@ -142,35 +143,24 @@ def test_a_page_address_without_its_slash_goes_to_the_folder():
         assert res.status_code in (301, 307) and res.headers["location"].endswith(address(folder)), folder
 
 
-STAFF_SHARED = ["/shared/common.js", "/shared/staff.js", "/staff/portal.js"]  # what every staff page loads before its own script
+STAFF_SHARED = ["/shared/vendor/supabase.js", "/shared/common.js", "/shared/auth.js", "/shared/staff.js", "/staff/portal.js"]  # what every staff page loads before its own script
 
 
-def test_sign_in_pages_load_the_library_then_auth_then_their_own_script_and_staff_pages_do_not_load_auth():
-    """auth.js needs the library, and a page script needs auth.js the moment it starts, so the order matters. The staff pages use the
-    admin key: if they loaded auth.js, a wrong key (401) would send a staff member to the login page."""
+def test_pages_that_sign_in_load_the_library_then_auth_before_their_own_script():
+    """auth.js needs the library, and a page script needs auth.js the moment it starts, so the order matters."""
     library = ["/shared/vendor/supabase.js", "/shared/common.js", "/shared/auth.js"]
-    for folder, own in (("chat", ["/shared/staff.js", "/chat/chat.js"]), ("login", ["/login/login.js"])):
+    for folder in ("chat", "login", "account"):
         scripts = re.findall(r'<script src="([^"]+)"', page_html(folder))
-        assert scripts == [*library, *own], folder
-    for name in STAFF_PAGES:
-        assert "auth.js" not in page_html(f"staff/{name}"), name
+        assert scripts == [*library, f"/{folder}/{folder}.js"], folder
 
 
-def test_a_normal_user_is_asked_for_the_admin_key_before_any_staff_page_opens():
-    """The staff pages start hidden behind a "Staff only" card, so typing an address shows nothing either. Every link to one on a page that
-    loads staff.js carries data-staff, so a click asks for the key on the spot. (The landing page's footer link has no script: the page asks
-    for the key itself.)"""
+def test_every_staff_page_starts_hidden():
+    """The staff pages start hidden behind a "Staff only" card, so typing an address shows nothing until staff.js has checked who is signed in."""
     for name, own in STAFF_PAGES.items():
         html = page_html(f"staff/{name}")
         assert re.search(r'<body class="[^"]*\bgated\b', html), f"{name} must start hidden"
         scripts = re.findall(r'<script src="([^"]+)"', html)
-        assert scripts[:2] == STAFF_SHARED[:2] and scripts[-1] == f"/staff/{name}/{own}", name  # the page script asks staff.js the moment it starts
-        assert scripts == [*STAFF_SHARED, f"/staff/{name}/{own}"], name  # the portal pages share portal.js
-    for folder in ("chat", *(f"staff/{name}" for name in STAFF_PAGES)):
-        html = page_html(folder)
-        links = re.findall(r'<a\b[^>]*\bhref="/staff/[^"]*"[^>]*>', html)
-        assert links and all("data-staff" in link for link in links), f"{folder} has a link to a staff page that does not ask for the key"
-        assert '<script src="/shared/staff.js">' in html, folder
+        assert scripts == [*STAFF_SHARED, f"/staff/{name}/{own}"], name  # the page script asks staff.js the moment it starts
 
 
 def test_every_staff_page_has_the_same_menu_and_marks_only_itself():
@@ -181,8 +171,10 @@ def test_every_staff_page_has_the_same_menu_and_marks_only_itself():
         menus[name] = [(href, label) for href, _, label in links]
         current = "sessions" if name == CHAT_VIEW else name
         assert [href for href, attrs, _ in links if 'aria-current="page"' in attrs] == [f"/staff/{current}/"], name
+        users = dict((href, attrs) for href, attrs, _ in links)["/staff/users/"].split()
+        assert "data-users" in users and "hidden" in users, name  # only admins see it
     assert len({tuple(menu) for menu in menus.values()}) == 1
-    assert [label for _, label in menus["kb"]] == ["Overview", "Sessions", "Knowledge Base", "Agent Studio", "Evaluation", "Health"]
+    assert [label for _, label in menus["kb"]] == ["Overview", "Sessions", "Knowledge Base", "Agent Studio", "Evaluation", "Health", "Users"]
     assert [href for href, _ in menus["kb"]] == [f"/staff/{name}/" for name in STAFF]  # the menu is in the order of the pages
 
 
@@ -203,6 +195,14 @@ def test_every_element_a_staff_page_script_asks_for_is_on_that_page_and_the_key_
             wanted = {by_id or by_selector for by_id, by_selector in asks.findall(script.read_text(encoding="utf-8"))}
             assert wanted <= ids, f"{script.name} asks for {sorted(wanted - ids)}, which {name} does not have"
         assert 'type="password"' not in html, name
+
+
+def test_every_element_the_landing_scripts_ask_for_is_on_the_page():
+    """A script that asks for an id its page does not have stops at that line, and the examples stay empty."""
+    ids = set(re.findall(r'\bid="([^"]+)"', page_html("landing")))
+    for name in ("landing.js", "flow.js"):
+        wanted = set(re.findall(r'(?:\$|getElementById)\("([\w-]+)"\)', (UI / "landing" / name).read_text(encoding="utf-8")))
+        assert wanted and wanted <= ids, f"{name} asks for {sorted(wanted - ids)}, which the page does not have"
 
 
 def test_every_staff_route_a_page_script_asks_for_exists_and_every_page_a_script_links_to_is_there():
@@ -272,7 +272,7 @@ def test_no_page_loads_two_scripts_that_declare_the_same_name():
 def test_every_page_loads_the_stylesheets_of_its_area_and_its_own():
     """base.css first, then the area's file, then the page's own file when it has one: the same order the rules had in the one big file they came from,
     so a page-only rule that overrides a shared one still wins. Nothing else is loaded, and nothing is loaded twice."""
-    expected = {"landing": ["/landing/landing.css"], "login": ["/shared/base.css", "/login/login.css"], "chat": ["/shared/base.css", "/chat/chat.css"]}
+    expected = {"landing": ["/landing/landing.css"], "login": ["/shared/base.css", "/login/login.css"], "chat": ["/shared/base.css", "/chat/chat.css"], "account": ["/shared/base.css", "/account/account.css"]}
     for name, script in STAFF_PAGES.items():
         css = script.replace(".js", ".css")
         own = [f"/staff/{name}/{css}"] if (UI / "staff" / name / css).exists() else []

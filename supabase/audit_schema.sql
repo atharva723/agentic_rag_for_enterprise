@@ -9,7 +9,8 @@
 --   authenticated  = a signed-in user (publishable key + their token)  -> no access at all, not even to their own questions
 --   service_role   = the secret key, used only by app/supabase/audit_store.py on our server -> select, insert, delete
 -- Row-level security is on and there is NO policy on purpose. So even if a grant were added by mistake, a browser could not read or
--- change the audit trail. Nothing can update a record: the trail is add-only, and old records are deleted when they expire.
+-- change the audit trail. Nothing can update a record: the trail is add-only. Records are deleted when they expire, and when their
+-- person deletes their account.
 
 -- One row per question the agent was asked ----------------------------------------------------------------------------
 create table if not exists public.query_audit (
@@ -19,7 +20,7 @@ create table if not exists public.query_audit (
   source_used     text not null,      -- private_kb | web_search | direct | fallback, or none when the run failed
   status          text not null default 'ok' check (status in ('ok', 'busy', 'error')),  -- busy = the AI service said no
   trace           jsonb not null default '[]'::jsonb,  -- the decision path, a list of lines
-  user_id         uuid,               -- no foreign key on purpose: the history stays when an account is deleted
+  user_id         uuid,               -- no foreign key: the app deletes a person's rows itself when their account is deleted
   conversation_id uuid,
   latency_ms      integer,
   tokens          jsonb,              -- {"model name": tokens used}
@@ -66,7 +67,7 @@ alter table public.ingest_log  enable row level security;
 
 -- Start from nothing, whatever this project's defaults were, then give the server only what it needs.
 revoke all on public.query_audit, public.ingest_log from anon, authenticated, service_role;
-grant select, insert, delete on public.query_audit, public.ingest_log to service_role;  -- delete is for the retention period only
+grant select, insert, delete on public.query_audit, public.ingest_log to service_role;  -- delete: retention, and account deletion
 
 -- The API learns about new tables by itself, but this makes it certain.
 notify pgrst, 'reload schema';

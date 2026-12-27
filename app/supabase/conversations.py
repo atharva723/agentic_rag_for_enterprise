@@ -125,6 +125,20 @@ def rename_chat(user: User, chat_id: str, title: str) -> dict | None:
 def delete_chat(user: User, chat_id: str) -> bool:
     """Delete the chat and (in the database) all its messages. False if the user has no such chat."""
     return bool(_call(user, "DELETE", "/rest/v1/conversations", params={"id": f"eq.{chat_id}", "select": "id"}, headers=RETURN_ROWS))
+def everything(user: User) -> list[dict]:
+    """Every chat of the user with all its messages, oldest first: the copy of their data they can download."""
+
+    def rows(table: str, select: str, order: str) -> list[dict]:
+        found: list[dict] = []
+        while batch := _call(user, "GET", f"/rest/v1/{table}", params={"select": select, "order": order, "limit": 1000, "offset": len(found)}):
+            found += batch
+        return found
+
+    chats = rows("conversations", CHAT_COLUMNS, "created_at,id")
+    messages: dict[str, list[dict]] = {}
+    for message in rows("messages", f"conversation_id,{MESSAGE_COLUMNS}", "id"):
+        messages.setdefault(message.pop("conversation_id"), []).append(message)
+    return [{**chat, "messages": messages.get(chat["id"], [])} for chat in chats]
 
 
 # ---- messages -------------------------------------------------------------------------------------------------------------
