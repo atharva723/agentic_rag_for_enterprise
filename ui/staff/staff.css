@@ -47,7 +47,7 @@ table.docs .when { color: var(--on-variant); white-space: nowrap; }
 .empty strong { font: 700 18px var(--font-head); }
 .empty span { font-size: 13px; color: var(--on-variant); max-width: 420px; }
 
-/* ============ Gates: sign-in before the chat, the admin key before a staff page, the account box and the login page ============ */
+/* ============ Gates: sign-in before the chat, staff access before a staff page, the account box and the login page ============ */
 
 body.page.gated { display: flex; flex-direction: column; }
 

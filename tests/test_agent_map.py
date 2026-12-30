@@ -5,6 +5,7 @@ from langchain_core.documents import Document
 from app import studio
 from app.agent import prompts
 from app.agent.nodes import answerer, grader, rewriter, router
+from app.agent.state import new_part
 from app.config import get_settings
 from app.control import agent_map
 from app.main import app
@@ -30,7 +31,8 @@ def test_the_models_named_are_the_ones_each_step_really_asks(fake_llm):
         fake_llm.models.clear()
         fake_llm.decision_models.clear()
         for source in ("private_kb", "web_search"):
-            step({**state, "source_used": source})
+            part = {**new_part("q", True), "docs": state["docs"], "web": source == "web_search"}
+            step({**state, "source_used": source, "parts": [part]})
         named = {studio.MODELS[call][0] for call, _ in agent_map.STEPS[step.__name__][1]}
         assert set(fake_llm.models + fake_llm.decision_models) == named, step.__name__
 

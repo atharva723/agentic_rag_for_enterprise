@@ -6,7 +6,7 @@ file instead, which is always complete. If Supabase is down, slow or paused, rec
 again, so nothing is lost and no question is ever slowed down.
 
 A question's record holds: the question as typed, who asked and in which chat, the decision path, the result, how long it took, the tokens
-each model used, the router's decision, the time of each step, the evidence the grader saw (where from, how close, the first words) and the
+each model used, the router's decision, the time of each step, the evidence behind the answer (where from, how close, the first words) and the
 sources cited. It does not hold the answer, which stays in the person's own chat: only a fingerprint of it (local file only), so that staff can
 tell the saved answer from a message the person wrote there themselves. A row written before the control plane has the question,
 the path and the source (and who asked, once accounts existed). A file made by an older version is upgraded in place, so it keeps its rows.
@@ -73,7 +73,7 @@ ADDED_LATER = {  # not in the first versions of the file: added in place when a 
     "ship_error": "TEXT",  # Supabase refused this one record, so it stays here until the server starts again
     "answer_hash": "TEXT",  # a fingerprint of the answer (never the answer itself), so staff only see what the assistant really said
 }
-DECISION_KEYS = ("route", "query", "also", "public", "standalone", "grade", "retries")  # the router's and grader's choices, read from the final state
+DECISION_KEYS = ("route", "query", "also", "public", "also_public", "standalone", "grade", "retries")  # the router's and grader's choices, read from the final state
 
 MAX_PREVIEW = 200  # characters kept from each evidence chunk
 MAX_EVIDENCE = 8  # chunks kept
@@ -209,7 +209,7 @@ def set_reviewed(run_id: int, reviewed: bool) -> bool:
 
 
 def evidence(docs) -> list[dict]:
-    """The documents the grader saw, as short entries: where from, how close, and the first words (not the whole chunk)."""
+    """The evidence behind the answer (or checked, when nothing was confirmed), as short entries: where from, how close, and the first words."""
     out = []
     for doc in list(docs or [])[:MAX_EVIDENCE]:
         meta = getattr(doc, "metadata", None) or {}

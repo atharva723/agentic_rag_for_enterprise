@@ -2,7 +2,7 @@
 // Data: GET /api/staff/kb (the documents, read from Pinecone, and the record of uploads), GET /api/staff/kb/documents (one document's chunks),
 // POST /api/ingest (add or replace a document) and DELETE /api/documents/{name}. See app/control/kb.py and app/api/admin.py.
 // ?add=1&for=<question> (the chat view's "Add document") opens the upload box and shows the question.
-// The page is hidden until the server accepts the admin key (staff.js).
+// The page is hidden until staff.js has checked the sign-in.
 // Text from the server goes in with textContent only (el() in common.js), so a file name cannot inject HTML.
 
 const MAX_BYTES = 10 * 1024 * 1024; // same limit the server enforces
@@ -117,8 +117,8 @@ async function pump() {
   if (result.aborted) {
     showResult(`${file.name} was cancelled.`);
   } else if (result.status === 401) {
-    queue.unshift({ file }); // it goes up again once the key has been entered
-    staff.lock("The admin key was not accepted. Enter it again to carry on.");
+    queue.unshift({ file }); // it goes up again if the page is unlocked
+    staff.lock();
   } else if (result.ok) {
     showResult(`${file.name} was added: ${plural(result.body.chunks, "chunk")}.`, "good");
   } else {
@@ -163,7 +163,7 @@ async function removeDocument(doc) {
   const words = `Delete “${doc.source}” from the knowledge base?\n\nIts ${plural(doc.chunks, "chunk")} leave the search, so the assistant can no longer answer from it or cite it. The original file is not deleted: upload it again to bring it back.`;
   if (!confirm(words)) return;
   const reply = await call(`/api/documents/${encodeURIComponent(doc.source)}`, { method: "DELETE", headers: adminHeaders() }, 60_000);
-  if (reply.status === 401) return staff.lock("The admin key was not accepted. Enter it again to carry on.");
+  if (reply.status === 401) return staff.lock();
   if (reply.ok) showResult(`${doc.source} was deleted: ${plural(reply.body.chunks, "chunk")} removed.`, "good");
   else showResult(`${doc.source} could not be deleted: ${problem(reply)}`, "bad");
   refresh();
@@ -339,7 +339,7 @@ async function refresh() {
   setBusy("#refresh", false);
   reading = false;
   $("kpis").classList.remove("loading");
-  if (reply.status === 401) return; // the key was refused: the page is locked, and asks for it again
+  if (reply.status === 401) return; // the page is locked
   if (reply.ok) {
     report = reply.body;
     showNote(report.problem ?? "", "bad");

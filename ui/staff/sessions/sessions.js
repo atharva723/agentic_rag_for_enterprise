@@ -1,7 +1,7 @@
 // Sessions: what people asked, as whole chats or as single questions, with filters on top. Every filter is kept in the address, so a view can
 // be bookmarked and the Overview can link to one. A row opens the chat view (/staff/sessions/view/).
 // Data: GET /api/staff/sessions (chats), /api/staff/executions and /api/staff/failures (questions, the second one says why a question went
-// wrong), /api/staff/users (who to suggest in the person filter). The page is hidden until the server accepts the admin key (staff.js).
+// wrong), /api/staff/users (who to suggest in the person filter). The page is hidden until staff.js has checked the sign-in.
 // Text from questions and errors goes in with textContent only.
 
 const PAGE_SIZE = 25;
@@ -215,7 +215,7 @@ async function loadList(more = false) {
   if (!reply.ok) {
     if (!more) $("rows").replaceChildren();
     $("summary").textContent = "";
-    if (reply.status !== 401) showNote(problem(reply), "bad"); // a 401 has locked the page, which asks for the key again
+    if (reply.status !== 401) showNote(problem(reply), "bad"); // a 401 has locked the page
     return;
   }
   const body = reply.body;

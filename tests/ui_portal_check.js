@@ -22,7 +22,7 @@ const sandbox = {
   Node: FakeElement, // facts() tells an element from text with `instanceof Node`
   document: { createElement: (tag) => new FakeElement(tag) },
   sessionStorage: { getItem: (k) => texts.get(k) ?? null, setItem: (k, v) => texts.set(k, v), removeItem: (k) => texts.delete(k) },
-  staff: { lock: (text) => locked.push(text) },
+  staff: { lock: () => locked.push(true) },
 };
 vm.createContext(sandbox);
 const source = (name) => fs.readFileSync(path.join(__dirname, "..", "ui", name), "utf8");
@@ -54,7 +54,6 @@ const named = (node, tag) => node.children.filter((child) => child.tag === tag);
   reply = { ok: false, status: 401, body: { detail: "Invalid admin key" } };
   same(await portal.get("overview"), reply);
   assert.strictEqual(locked.length, 1, "a key the server refuses locks the page again");
-  assert.match(locked[0], /admin key/i);
 
   // ---- numbers and times ----
   assert.deepStrictEqual(["–", "–", "–"], [portal.duration(null), portal.duration(undefined), portal.duration(NaN)]);

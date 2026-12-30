@@ -2,7 +2,7 @@
 // took with the time of each step, its decisions, the evidence it saw, the sources and any error).
 // Address: ?id=<chat> (with &q=<execution> to pick a question), or ?run=<execution> to start from one question.
 // Data: GET /api/staff/sessions/{id} and GET /api/staff/executions/{id}. See app/control/sessions.py and app/control/runs.py. Answers come from
-// the chat's saved messages. The page is hidden until the server accepts the admin key (staff.js). Text from questions, answers, the web and
+// the chat's saved messages. The page is hidden until staff.js has checked the sign-in. Text from questions, answers, the web and
 // errors goes in with textContent only.
 
 const ROUTES = { kb: "Search the company documents", direct: "Just chat, no search" };
@@ -115,7 +115,8 @@ function decisionBlock(decision) {
       ["Second search", decision.also],
       ["Restated question", decision.standalone],
       ["Public question", yesNo(decision.public, "Yes: the web could answer it", "No: it needs company information")],
-      ["Evidence grade", yesNo(decision.grade == null ? null : decision.grade === "good", "Good enough", "Weak")],
+      ["Second search public", decision.also ? yesNo(decision.also_public, "Yes: the web could answer it", "No: it needs company information") : null],
+      ["Evidence grade", yesNo(decision.grade == null ? null : decision.grade === "good", "Good enough", decision.also ? "Weak for at least one part" : "Weak")],
       ["Search rewrites", decision.retries],
     ]),
   );
@@ -167,7 +168,7 @@ function evidenceBlock(run) {
     if (entry.preview) item.append(el("div", String(entry.preview), { className: "e-preview" }));
     list.append(item);
   }
-  return section("What the grader saw", el("p", "The evidence behind the answer, most relevant first. Only the first words of each piece are kept."), list);
+  return section("Evidence checked", el("p", "What the answer was made from, or what was checked when nothing was confirmed. Only the first words of each piece are kept."), list);
 }
 
 function citationsBlock(run) {

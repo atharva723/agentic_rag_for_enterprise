@@ -15,7 +15,7 @@ python -m evals Q01 Q19                  only these questions
 python -m evals --k 8                    score the first 8 chunks of each search, not top_k from the settings
 python -m evals --agent                  the agent check on a sample of 10 questions (about 30,000 Groq tokens)
 python -m evals --agent --judge          the same, and an AI judge scores each answer (about 40,000 tokens)
-python -m evals --agent --all            all 33 questions (a big bite out of the free daily budget)
+python -m evals --agent --all            all 37 questions (a big bite out of the free daily budget)
 python -m evals --agent --followups      the 11 follow-up questions (about 35,000 tokens)
 python -m evals --agent --budget 20000   stop before any one model could go over 20,000 tokens
 python -m evals --agent --draft d.json   try unpublished Agent Studio changes, such as {"top_k": 6}, without publishing them
@@ -36,7 +36,7 @@ The exit code is `0` when nothing needs a look, and `1` when a question is liste
 - `report.py` - what is printed on the screen.
 - `results.py` - saves a run as a file, and copies saved runs to the Supabase table.
 - `status.py` - `status.json`: the lock that allows one run at a time, and the progress the portal shows.
-- `questions.json` - the 33 questions. Each has the path it should take (`expected_path`), the files it should cite (`expected_files`), the facts the answer must hold (`must_mention`), and sometimes what must not appear (`must_not_mention`, `no_web`).
+- `questions.json` - the 37 questions (four of them mix two topics). Each has the path it should take (`expected_path`), the files it should cite (`expected_files`), the facts the answer must hold (`must_mention`), and sometimes what must not appear (`must_not_mention`, `no_web`).
 - `followups.json` - 11 follow-up questions. Each comes with the earlier question and answer of its chat (`history`). They check pronouns ("what if it keeps dropping?"), a topic switch (the old topic must not leak in), a closing "thanks", a public follow-up that goes to the web, and a company-only follow-up after a public topic (it must never search the web).
 
 ## The search check
@@ -89,5 +89,5 @@ Every run spends free Groq tokens, so only one goes at a time. While a run works
 - The search check uses the question as typed. The agent first tidies the question and may search twice, so it can find what the search check misses (a question full of typos, or one about two topics). Run both to see the gap.
 - The rules are plain text matches. A right answer in other words can fail a fact, and a wrong answer can pass. The judge helps, but it is a model's opinion: it is the same bigger model that writes the answers, it only sees the evidence the agent had (so it cannot tell if the evidence itself is wrong), and it can be wrong. Read its reasons, and the printed answers.
 - Web questions depend on what the search finds that day, so those results change.
-- The 33 questions were written together with the knowledge base. They show if something broke, not how the assistant does on real questions.
+- The 37 questions were written together with the knowledge base. They show if something broke, not how the assistant does on real questions.
 - Ctrl-C stops a run and saves nothing. A run started from the portal keeps going if the server stops.

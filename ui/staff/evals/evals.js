@@ -3,7 +3,7 @@
 // runs the tool as a process of its own (see app/control/evalruns.py), and the page follows it until it ends.
 // Data: GET /api/staff/evals (the runs, and the run in progress), GET /api/staff/evals/status (asked every few seconds while a run goes),
 // GET /api/staff/evals/<id> (one run with its questions), POST /api/staff/evals/run.
-// The page is hidden until the server accepts the admin key (staff.js). Text from answers goes in with textContent only.
+// The page is hidden until staff.js has checked the sign-in. Text from answers goes in with textContent only.
 
 const { section, facts } = portal;
 
@@ -374,7 +374,7 @@ function detailBlocks(run, listed) {
 
 async function openRun(id) {
   const reply = await portal.get(`evals/${encodeURIComponent(id)}`);
-  if (reply.status === 401) return sheet.close(); // the key was refused: the page is locked, and nothing may stay on screen
+  if (reply.status === 401) return sheet.close(); // the page is locked, and nothing may stay on screen
   if (!reply.ok) return showNote("note", reply.status === 404 ? "That run is no longer there." : problem(reply), "bad");
   const run = reply.body;
   $("detail-title").textContent = `${kindName(run)} · ${friendlyDate(run.started_at)}`;
@@ -412,7 +412,7 @@ function showStatus(now) {
 async function watch() {
   clearTimeout(watching);
   const reply = await portal.get("evals/status");
-  if (reply.status === 401) return; // the key was refused: the page is locked, and asks for it again
+  if (reply.status === 401) return; // the page is locked
   if (!reply.ok) {
     watching = setTimeout(watch, POLL_MS * 2); // a hiccup: try again a little later
     return;
@@ -429,8 +429,8 @@ async function startRun() {
   if (LEVELS[level].confirm && !confirm(LEVELS[level].confirm)) return;
   setBusy("#run", true);
   showNote("run-note", "Starting…");
-  const reply = await call("/api/staff/evals/run", { method: "POST", headers: { ...adminHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ level }) }, 30_000);
-  if (reply.status === 401) return staff.lock("The admin key was not accepted. Enter it again to carry on.");
+  const reply = await portal.post("evals/run", { level });
+  if (reply.status === 401) return; // the page is locked
   if (reply.ok) {
     showStatus(reply.body);
     watch();
@@ -467,7 +467,7 @@ async function loadList() {
   setBusy("#refresh", false);
   if (!reply.ok) {
     if (!loaded) for (const id of ["search-kpis", "agent-kpis", "trends", "runs"]) $(id).replaceChildren();
-    if (reply.status !== 401) showNote("note", problem(reply), "bad"); // a 401 has locked the page, which asks for the key again
+    if (reply.status !== 401) showNote("note", problem(reply), "bad"); // a 401 has locked the page
     return;
   }
   loaded = true;
@@ -489,9 +489,9 @@ async function syncRuns() {
   if (isBusy("#sync")) return;
   setBusy("#sync", true);
   showNote("note", "Copying…");
-  const reply = await call("/api/staff/evals/sync", { method: "POST", headers: adminHeaders() }, 120_000);
+  const reply = await portal.post("evals/sync", undefined, 120_000);
   setBusy("#sync", false);
-  if (reply.status === 401) return staff.lock("The admin key was not accepted. Enter it again to carry on.");
+  if (reply.status === 401) return; // the page is locked
   if (!reply.ok) return showNote("note", problem(reply), "bad");
   await loadList();
   showNote("note", reply.body.message, reply.body.ok ? "good" : "bad");

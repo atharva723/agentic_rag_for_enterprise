@@ -7,7 +7,7 @@ from app.agent import prompts
 from app.agent.graph import ask
 from app.agent.nodes import answerer, grader, rewriter, router
 from app.agent.nodes.retriever import retrieve_kb, search_web
-from app.agent.state import EvidenceGrade, FollowUpDecision, QueryRewrite, RouteDecision
+from app.agent.state import EvidenceGrade, FollowUpDecision, QueryRewrite, RouteDecision, new_part
 from app.config import get_settings
 from app.rag import store
 from app.tools import web_search
@@ -23,7 +23,17 @@ def web_doc(n=1, date="2026-11-13"):
 
 
 def state(**extra):
-    return {"question": "How do I connect to the VPN?", "query": "vpn connect", "also": "", "public": True, "also_public": False, "retries": 0, "docs": [], "citations": [], "trace": [], **extra}
+    """The notes as a step sees them. Unless a test gives `parts`, they are made from query/also/public/docs/source_used/grade."""
+    notes = {"question": "How do I connect to the VPN?", "query": "vpn connect", "also": "", "public": True, "also_public": False, "retries": 0, "docs": [], "citations": [], "trace": [], **extra}
+    if "parts" not in extra:
+        web, grade = notes.get("source_used") == "web_search", notes.get("grade")
+        first = part(notes["query"], notes["public"], notes["docs"], web, grade)
+        notes["parts"] = [first, part(notes["also"], notes["also_public"], web=web, grade=grade)] if notes["also"] else [first]
+    return notes
+
+
+def part(query, public=False, docs=(), web=False, grade=None):
+    return {**new_part(query, public), "docs": list(docs), "web": web, "grade": grade}
 
 
 def decision(route="kb", query="tidy query", also="", public=True, also_public=False):
@@ -44,7 +54,7 @@ def restated(standalone=DROPPING, query="VPN disconnecting", route="kb", public=
 def test_router_sends_it_questions_to_the_kb_with_a_tidy_search_query(fake_llm):
     fake_llm.decisions[RouteDecision] = [decision(query="  minimum password \n length  ", public=False)]
     out = router.route_question(state(question="wats the min lenght for a pw"))
-    assert out == {"route": "kb", "query": "minimum password length", "also": "", "public": False, "also_public": False, "trace": ["Router → KB (search: minimum password length)"]}
+    assert out == {"route": "kb", "query": "minimum password length", "also": "", "public": False, "also_public": False, "parts": [part("minimum password length")], "trace": ["Router → KB (search: minimum password length)"]}
     assert "wats the min lenght for a pw" in fake_llm.prompts[0]
 
 
@@ -68,7 +78,7 @@ def test_router_drops_a_second_search_that_repeats_the_first(fake_llm):
 def test_router_answers_small_talk_directly(fake_llm):
     fake_llm.decisions[RouteDecision] = [decision(route="direct", query="something else", also="x", public=True)]
     out = router.route_question(state(question="Hello!"))
-    assert out == {"route": "direct", "query": "Hello!", "also": "", "public": False, "also_public": False, "trace": ["Router → DIRECT"]}
+    assert out == {"route": "direct", "query": "Hello!", "also": "", "public": False, "also_public": False, "parts": [], "trace": ["Router → DIRECT"]}
 
 
 def test_router_sends_the_second_topic_to_the_web_only_when_it_is_public_on_its_own_or_web_search_is_on(fake_llm):
@@ -88,6 +98,20 @@ def test_router_uses_the_question_when_the_model_sends_an_empty_query(fake_llm):
     assert router.route_question(state(question="my question"))["query"] == "my question"
 
 
+@pytest.mark.parametrize("web_button", [False, True])
+def test_router_never_sends_the_raw_message_to_the_web_when_the_search_is_blank(fake_llm, web_button):
+    fake_llm.decisions[RouteDecision] = [decision(query="  ", public=True)]
+    out = router.route_question(state(question="Teams is down. My password is hunter2", web_allowed=web_button))
+    assert out["query"] == "Teams is down. My password is hunter2"  # still used for the company documents
+    assert out["public"] is False and out["parts"][0]["public"] is False  # but it never leaves for the web
+
+
+def test_router_makes_one_part_for_each_topic_with_its_own_web_permission(fake_llm):
+    fake_llm.decisions[RouteDecision] = [decision(query="vpn from home", also="windows 11 news", public=False, also_public=True)]
+    out = router.route_question(state())
+    assert out["parts"] == [part("vpn from home"), part("windows 11 news", public=True)]
+
+
 def test_router_shows_the_first_message_of_a_chat_to_the_model_exactly_as_before(fake_llm):
     router.route_question(state(question="How do I connect to the VPN?"))
     router.route_question(state(question="How do I connect to the VPN?", history=[]))
@@ -104,6 +128,7 @@ def test_router_restates_a_follow_up_so_it_makes_sense_on_its_own(fake_llm):
         "public": False,
         "also_public": False,
         "standalone": DROPPING,
+        "parts": [part("VPN disconnecting")],
         "trace": [f"Follow-up understood as: {DROPPING}", "Router → KB (search: VPN disconnecting)"],
     }
     (prompt,) = fake_llm.prompts
@@ -178,26 +203,33 @@ def test_retrieve_kb_searches_with_the_current_query(monkeypatch):
 
 
 def test_retrieve_kb_gives_a_second_topic_its_own_search_and_the_results_take_turns(monkeypatch):
-    monkeypatch.setattr(get_settings(), "top_k", 4)
     results = {
-        "quota": [kb_doc("mail.md", "m1"), kb_doc("mail.md", "m2"), kb_doc("mail.md", "m3"), kb_doc("mail.md", "m4")],
-        "closure": [kb_doc("runbook.md", "r1"), kb_doc("mail.md", "m2"), kb_doc("runbook.md", "r2"), kb_doc("runbook.md", "r3")],
+        "quota": [kb_doc("mail.md", "m1"), kb_doc("mail.md", "m2")],
+        "closure": [kb_doc("runbook.md", "r1"), kb_doc("mail.md", "m2"), kb_doc("runbook.md", "r2")],
     }
     monkeypatch.setattr(store, "search", lambda query: results[query])
     out = retrieve_kb(state(query="quota", also="closure"))
-    assert [d.page_content for d in out["docs"]] == ["m1", "r1", "m2", "m3", "r2", "m4"]  # turns, m2 is not repeated, at most top_k + 2
-    assert {d.metadata["source"] for d in out["docs"]} == {"mail.md", "runbook.md"}  # both topics are represented
-    assert out["trace"] == ["Private KB retrieval → 6 chunks"]
+    assert [[d.page_content for d in p["docs"]] for p in out["parts"]] == [["m1", "m2"], ["r1", "m2", "r2"]]  # each part keeps its own
+    assert [d.page_content for d in out["docs"]] == ["m1", "r1", "m2", "r2"]  # together they take turns, and m2 is not repeated
+    assert out["trace"] == ["Private KB retrieval → 5 chunks"]
+
+
+def test_retrieve_kb_leaves_a_good_part_alone(monkeypatch):
+    seen = []
+    monkeypatch.setattr(store, "search", lambda query: seen.append(query) or [kb_doc("new.md")])
+    good = part("vpn", docs=[kb_doc()], grade="good")
+    out = retrieve_kb(state(parts=[good, part("printer", docs=[kb_doc("old.md")], grade="weak")]))
+    assert seen == ["printer"] and out["parts"][0] == good and out["parts"][1]["docs"][0].metadata["source"] == "new.md"
 
 
 def test_search_web_returns_the_results(monkeypatch):
     monkeypatch.setattr(web_search, "search", lambda query: [web_doc(1), web_doc(2)])
-    out = search_web(state())
+    out = search_web(state(grade="weak"))
     assert out["source_used"] == "web_search" and len(out["docs"]) == 2
     assert out["trace"] == ["Web search → 2 results"]
 
 
-def test_search_web_searches_a_second_public_topic_too_and_keeps_the_first_if_the_second_fails(monkeypatch):
+def test_search_web_searches_each_weak_public_part_and_keeps_the_others(monkeypatch):
     asked = []
 
     def search(query):
@@ -207,11 +239,14 @@ def test_search_web_searches_a_second_public_topic_too_and_keeps_the_first_if_th
         return [web_doc(len(asked))]
 
     monkeypatch.setattr(web_search, "search", search)
-    assert len(search_web(state(query="Teams outage", also="Windows news", also_public=True))["docs"]) == 2 and asked == ["Teams outage", "Windows news"]
+    both = search_web(state(query="Teams outage", also="Windows news", also_public=True, grade="weak"))
+    assert len(both["docs"]) == 2 and asked == ["Teams outage", "Windows news"]
     asked.clear()
-    search_web(state(query="Teams outage", also="who approves software", also_public=False))
+    company = part("who approves software", docs=[kb_doc()], grade="good")
+    out = search_web(state(parts=[company, part("Teams outage", public=True, grade="weak")]))
     assert asked == ["Teams outage"]  # a company topic never leaves the network
-    out = search_web(state(query="Teams outage", also="broken", also_public=True))
+    assert out["parts"][0] == company  # and its company evidence is not replaced by web pages
+    out = search_web(state(query="Teams outage", also="broken", also_public=True, grade="weak"))
     assert len(out["docs"]) == 1 and out["trace"] == ["Web search failed → limit"]
 
 
@@ -220,7 +255,7 @@ def test_search_web_survives_a_failed_search_and_says_why(monkeypatch):
         raise WebSearchError("The Tavily plan limit is used up.")
 
     monkeypatch.setattr(web_search, "search", fail)
-    out = search_web(state())
+    out = search_web(state(grade="weak"))
     assert out["docs"] == [] and out["source_used"] == "web_search"
     assert out["trace"] == ["Web search failed → The Tavily plan limit is used up."]
 
@@ -230,21 +265,37 @@ def test_search_web_survives_a_failed_search_and_says_why(monkeypatch):
 
 def test_grader_skips_the_model_when_there_is_nothing_to_judge(fake_llm):
     out = grader.grade_evidence(state(source_used="private_kb"))
-    assert out == {"grade": "weak", "trace": ["KB evidence grade → WEAK (nothing found)"]}
+    assert out["grade"] == "weak" and out["trace"] == ["KB evidence grade → WEAK (nothing found)"]
     assert fake_llm.prompts == []  # no tokens spent
 
 
 def test_grader_shows_the_question_and_the_evidence_to_the_model(fake_llm):
     fake_llm.decisions[EvidenceGrade] = [EvidenceGrade(grade="good")]
     out = grader.grade_evidence(state(source_used="private_kb", docs=[kb_doc()]))
-    assert out == {"grade": "good", "trace": ["KB evidence grade → GOOD"]}
+    assert out["grade"] == "good" and out["trace"] == ["KB evidence grade → GOOD"]
     assert "How do I connect to the VPN?" in fake_llm.prompts[0] and "Open NovaConnect." in fake_llm.prompts[0]
+
+
+def test_grader_judges_each_part_on_its_own_evidence(fake_llm):
+    fake_llm.decisions[EvidenceGrade] = [EvidenceGrade(grade="good"), EvidenceGrade(grade="weak")]
+    parts = [part("vpn from home", docs=[kb_doc()]), part("coffee supplier", docs=[kb_doc("print.md", "Printers are on floor 2.")])]
+    out = grader.grade_evidence(state(question="VPN, and who supplies the coffee?", parts=parts))
+    assert [p["grade"] for p in out["parts"]] == ["good", "weak"] and out["grade"] == "weak"
+    vpn_prompt, coffee_prompt = fake_llm.prompts
+    assert "Question: vpn from home" in vpn_prompt and "floor 2" not in vpn_prompt
+    assert "Question: coffee supplier" in coffee_prompt and "NovaConnect" not in coffee_prompt
+    assert out["trace"] == ["KB evidence grade → GOOD for “vpn from home”", "KB evidence grade → WEAK for “coffee supplier” (company-only question, so no web search)"]
+
+
+def test_grader_does_not_grade_a_part_twice(fake_llm):
+    out = grader.grade_evidence(state(parts=[part("vpn", docs=[kb_doc()], grade="good")]))
+    assert fake_llm.prompts == [] and out["trace"] == []
 
 
 def test_grader_labels_web_evidence_and_can_say_weak(fake_llm):
     fake_llm.decisions[EvidenceGrade] = [EvidenceGrade(grade="weak")]
     out = grader.grade_evidence(state(source_used="web_search", docs=[web_doc()]))
-    assert out == {"grade": "weak", "trace": ["Web evidence grade → WEAK"]}
+    assert out["grade"] == "weak" and out["trace"] == ["Web evidence grade → WEAK"]
 
 
 def test_each_stage_gets_its_own_extra_grading_rule(fake_llm):
@@ -275,8 +326,15 @@ def test_grader_plays_safe_when_the_model_reply_is_unreadable(fake_llm):
 def test_rewriter_sets_the_new_query_and_counts_the_retry(fake_llm):
     fake_llm.decisions[QueryRewrite] = [QueryRewrite(query=" teams \n  update problems ")]
     out = rewriter.rewrite_query(state(retries=0))
-    assert out == {"query": "teams update problems", "retries": 1, "trace": ["Query rewritten → teams update problems"]}
+    assert (out["query"], out["retries"], out["trace"]) == ("teams update problems", 1, ["Query rewritten → teams update problems"])
     assert "vpn connect" in fake_llm.prompts[0]  # the failed search is shown to the model
+
+
+def test_rewriter_rewrites_only_the_weak_part_and_never_merges_the_two(fake_llm):
+    fake_llm.decisions[QueryRewrite] = [QueryRewrite(query="printer not working")]
+    out = rewriter.rewrite_query(state(question="VPN, and my printer?", retries=0, parts=[part("vpn", grade="good"), part("printer offline", grade="weak")]))
+    assert [p["query"] for p in out["parts"]] == ["vpn", "printer not working"] and len(fake_llm.prompts) == 1
+    assert "Question: printer offline" in fake_llm.prompts[0]
 
 
 def test_rewriter_counts_the_retry_even_when_the_reply_is_unreadable(fake_llm):
@@ -290,7 +348,7 @@ def test_rewriter_counts_the_retry_even_when_the_reply_is_unreadable(fake_llm):
 def test_a_kb_answer_cites_each_file_once_and_has_no_web_notice(fake_llm):
     fake_llm.texts = ["Open NovaConnect and sign in."]
     docs = [kb_doc("vpn.md"), kb_doc("vpn.md", "VPN Guide > Errors\n\nNC-203 means a timeout."), kb_doc("wfh.md", "WFH > Home\n\nUse the VPN.", "WFH")]
-    out = answerer.generate_answer(state(source_used="private_kb", docs=docs))
+    out = answerer.generate_answer(state(source_used="private_kb", docs=docs, grade="good"))
     assert out["answer"] == "Open NovaConnect and sign in."
     assert out["citations"] == [{"source": "vpn.md", "type": "kb", "title": "VPN Guide"}, {"source": "wfh.md", "type": "kb", "title": "WFH"}]
     assert out["trace"] == ["Answer generated from PRIVATE KB"]
@@ -298,10 +356,35 @@ def test_a_kb_answer_cites_each_file_once_and_has_no_web_notice(fake_llm):
     assert "NC-203 means a timeout." in fake_llm.prompts[0] and "public web pages" not in fake_llm.prompts[0]
 
 
+def test_an_answer_cites_only_the_evidence_the_model_was_given(fake_llm):
+    docs = [kb_doc(f"{n}.md", "x" * 2500) for n in range(5)]
+    out = answerer.generate_answer(state(docs=docs, grade="good"))
+    assert [c["source"] for c in out["citations"]] == ["0.md", "1.md"] and out["docs"] == docs[:2]
+
+
+def test_a_partly_confirmed_answer_uses_the_good_part_and_names_the_other(fake_llm):
+    fake_llm.texts = ["Use NovaConnect."]
+    parts = [part("vpn from home", docs=[kb_doc()], grade="good"), part("coffee supplier", docs=[kb_doc("print.md", "Printers.")], grade="weak")]
+    out = answerer.generate_answer(state(parts=parts))
+    assert out["answer"] == "Use NovaConnect.\n\n" + answerer.MISSING_NOTICE.format(parts="“coffee supplier”")
+    assert [c["source"] for c in out["citations"]] == ["vpn.md"] and out["source_used"] == "private_kb"
+    assert "Printers." not in fake_llm.prompts[0] and "The evidence does not cover: “coffee supplier”" in fake_llm.prompts[0]
+
+
+def test_an_answer_from_documents_and_the_web_says_so_and_labels_each_source(fake_llm):
+    fake_llm.texts = ["Report it, then check Windows Update."]
+    parts = [part("stolen laptop", docs=[kb_doc("lost.md")], grade="good"), part("windows 11 news", True, [web_doc(1)], web=True, grade="good")]
+    out = answerer.generate_answer(state(parts=parts))
+    assert out["answer"].startswith(answerer.MIXED_NOTICE) and out["source_used"] == "web_search"
+    assert [(c["source"], c["type"]) for c in out["citations"]] == [("lost.md", "kb"), ("https://site1.example/a", "web")]
+    assert out["trace"] == ["Answer generated from PRIVATE KB and WEB SEARCH"]
+    assert "follow them for company rules" in fake_llm.prompts[0]
+
+
 def test_a_web_answer_about_now_warns_when_even_the_newest_page_is_old(fake_llm):
     old = (date.today() - timedelta(days=30)).isoformat()
     fake_llm.texts = ["The page says all is fine."]
-    out = answerer.generate_answer(state(question="Is Microsoft 365 down right now?", source_used="web_search", docs=[web_doc(1, old), web_doc(2, "2025-01-01")]))
+    out = answerer.generate_answer(state(question="Is Microsoft 365 down right now?", source_used="web_search", docs=[web_doc(1, old), web_doc(2, "2025-01-01")], grade="good"))
     warning = f"Heads up: the newest page I found is dated {old} (30 days ago)"
     assert out["answer"].startswith(f"{answerer.WEB_NOTICE}\n\n{warning}") and out["answer"].endswith("The page says all is fine.")
 
@@ -314,13 +397,13 @@ def test_no_age_warning_when_the_newest_page_is_recent_or_the_question_is_not_ab
         ("What is the latest Windows version?", [Document(page_content="x", metadata={"source": "https://a.example", "title": "A"})]),  # no date to judge
     ]
     for question, docs in cases:
-        out = answerer.generate_answer(state(question=question, source_used="web_search", docs=docs))
+        out = answerer.generate_answer(state(question=question, source_used="web_search", docs=docs, grade="good"))
         assert "Heads up" not in out["answer"], question
 
 
 def test_a_web_answer_starts_with_a_notice_and_cites_web_pages(fake_llm):
     fake_llm.texts = ["Microsoft posted an update."]
-    out = answerer.generate_answer(state(source_used="web_search", docs=[web_doc(1), web_doc(2)]))
+    out = answerer.generate_answer(state(source_used="web_search", docs=[web_doc(1), web_doc(2)], grade="good"))
     assert out["answer"] == f"{answerer.WEB_NOTICE}\n\nMicrosoft posted an update."
     assert [c["type"] for c in out["citations"]] == ["web", "web"]
     assert out["trace"] == ["Answer generated from WEB SEARCH"]
@@ -330,19 +413,19 @@ def test_a_web_answer_starts_with_a_notice_and_cites_web_pages(fake_llm):
 
 def test_markdown_symbols_are_removed_because_the_chat_page_shows_plain_text(fake_llm):
     fake_llm.texts = ["# Steps\n**Open** the `NovaConnect` client.\n1. Sign in\n*Source: the guide (2026).*\n* a bullet\n2 * 3 = 6 and 4 * 5 = 20"]
-    out = answerer.generate_answer(state(source_used="private_kb", docs=[kb_doc()]))
+    out = answerer.generate_answer(state(source_used="private_kb", docs=[kb_doc()], grade="good"))
     assert out["answer"] == "Steps\nOpen the NovaConnect client.\n1. Sign in\nSource: the guide (2026).\n* a bullet\n2 * 3 = 6 and 4 * 5 = 20"
 
 
 def test_look_alike_spaces_and_hyphens_are_made_plain_so_names_and_links_can_be_copied(fake_llm):
     fake_llm.texts = ["Use the pre\u2011installed client at\u202fvpn.novaretail.example\u00a0now.\u200b See vpn\u2011remote\u2011access\u2011guide.md"]
-    out = answerer.generate_answer(state(source_used="private_kb", docs=[kb_doc()]))
+    out = answerer.generate_answer(state(source_used="private_kb", docs=[kb_doc()], grade="good"))
     assert out["answer"] == "Use the pre-installed client at vpn.novaretail.example now. See vpn-remote-access-guide.md"
 
 
 def test_an_empty_model_reply_becomes_a_clear_message(fake_llm):
     fake_llm.texts = ["   "]
-    assert "empty reply" in answerer.generate_answer(state(source_used="private_kb", docs=[kb_doc()]))["answer"]
+    assert "empty reply" in answerer.generate_answer(state(source_used="private_kb", docs=[kb_doc()], grade="good"))["answer"]
 
 
 def test_small_talk_uses_the_fast_model_and_cites_nothing(fake_llm):
@@ -384,7 +467,7 @@ def test_every_step_after_the_router_works_on_the_restated_question(fake_llm):
     fake_llm.decisions[EvidenceGrade] = [EvidenceGrade(grade="good")]
     grader.grade_evidence(follow_up)
     rewriter.rewrite_query(follow_up)
-    answerer.generate_answer(follow_up)
+    answerer.generate_answer({**follow_up, "parts": [part("vpn", docs=[kb_doc()], grade="good")]})
     answerer.answer_direct(follow_up)
     answerer.fallback_answer(follow_up)
     assert len(fake_llm.prompts) == 5
@@ -394,7 +477,7 @@ def test_every_step_after_the_router_works_on_the_restated_question(fake_llm):
 
 def test_the_age_warning_looks_for_now_in_the_restated_question(fake_llm):
     old = (date.today() - timedelta(days=30)).isoformat()
-    follow_up = state(question="Is it back?", standalone="Is Microsoft 365 back up now?", source_used="web_search", docs=[web_doc(1, old)])
+    follow_up = state(question="Is it back?", standalone="Is Microsoft 365 back up now?", source_used="web_search", docs=[web_doc(1, old)], grade="good")
     assert "Heads up" in answerer.generate_answer(follow_up)["answer"]
 
 
@@ -528,13 +611,44 @@ def test_graph_still_answers_from_the_company_documents_first_when_web_search_is
 
 
 def test_graph_answers_a_two_topic_question_from_two_documents(services):
-    decisions(services, grades=["good"], also="ticket closure notes")
+    decisions(services, grades=["good", "good"], also="ticket closure notes")
     services.results["kb"] = [kb_doc("mail.md", "Mail > Quota\n\n50 GB."), kb_doc("runbook.md", "Runbook > Closing\n\nNote the test time.", "Runbook")]
     services.texts = ["The quota is 50 GB. Note the test time."]
     result = ask("What is the mailbox quota, and what do I note when closing the ticket?")
     assert services.calls["kb"] == ["tidy query", "ticket closure notes"]  # one search for each topic
     assert sorted(c["source"] for c in result["citations"]) == ["mail.md", "runbook.md"]
     assert result["trace"][0] == "Router → KB (search: tidy query) + also: ticket closure notes"
+
+
+def two_topics(services, monkeypatch, first, second, public=False, also_public=False, grades=()):
+    """A two-part question where each search finds its own document."""
+    found = {first: [kb_doc(f"{first}.md", f"{first} fact")], second: [kb_doc(f"{second}.md", f"{second} fact")]}
+    monkeypatch.setattr(store, "search", lambda query: found.get(query, []))
+    services.decisions[RouteDecision] = [decision(query=first, also=second, public=public, also_public=also_public)]
+    services.decisions[EvidenceGrade] = [EvidenceGrade(grade=g) for g in grades]
+
+
+def test_graph_keeps_the_company_answer_when_the_other_part_cannot_be_confirmed(services, monkeypatch):
+    two_topics(services, monkeypatch, "vpn", "coffee supplier", grades=["good", "weak", "weak"])
+    services.texts = ["Use NovaConnect."]
+    result = ask("How do I connect to the VPN, and who supplies the coffee?")
+    assert result["source_used"] == "private_kb" and result["answer"].startswith("Use NovaConnect.")
+    assert "Not confirmed: “coffee supplier”" in result["answer"] and services.calls["web"] == []
+    assert [c["source"] for c in result["citations"]] == ["vpn.md"]
+    assert "coffee supplier fact" not in services.prompts[-1]
+
+
+@pytest.mark.parametrize("public_first", [True, False])
+def test_graph_searches_the_web_only_for_the_public_part_whichever_comes_first(services, monkeypatch, public_first):
+    company, public = "stolen laptop", "windows news"
+    first, second = (public, company) if public_first else (company, public)
+    grades = ["weak", "good", "good"] if public_first else ["good", "weak", "good"]  # the company part is in the documents, the public one is not
+    two_topics(services, monkeypatch, first, second, public=public_first, also_public=not public_first, grades=grades)
+    services.texts = ["Both answered."]
+    result = ask("What do I do if my laptop is stolen, and what is new in Windows?")
+    assert services.calls["web"] == [public]
+    assert {c["type"] for c in result["citations"]} == {"kb", "web"} and f"{company}.md" in [c["source"] for c in result["citations"]]
+    assert result["answer"].startswith(answerer.MIXED_NOTICE)
 
 
 def test_graph_carries_on_when_the_web_search_fails(services, monkeypatch):

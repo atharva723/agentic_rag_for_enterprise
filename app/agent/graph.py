@@ -23,13 +23,16 @@ def after_router(state: AgentState) -> Literal["retrieve_kb", "answer_direct"]:
 
 
 def after_grade(state: AgentState) -> Literal["generate_answer", "search_web", "rewrite_query", "fallback_answer"]:
-    if state["grade"] == "good":
+    weak = [part for part in state["parts"] if part["grade"] != "good"]
+    if not weak:
         return "generate_answer"
-    if state["source_used"] == "private_kb" and state["public"]:
-        return "search_web"  # the KB was weak and public pages could help: try the web
+    if any(part["public"] and not part["web"] for part in weak):
+        return "search_web"  # public pages could help a part the company documents did not cover
     if state["retries"] < studio.value("max_retries"):
-        return "rewrite_query"  # still weak: rewrite once, then search the KB again
-    return "fallback_answer"  # out of retries: answer as best we can, and say so
+        return "rewrite_query"  # still weak: rewrite those searches once, then search the KB again
+    if len(weak) < len(state["parts"]):
+        return "generate_answer"  # answer the part with good evidence, and say which part could not be confirmed
+    return "fallback_answer"  # nothing good: answer as best we can, and say so
 
 
 def build_graph():
@@ -111,6 +114,7 @@ def ask(question: str, history: list[dict] | None = None, on_step: Callable[[dic
             "also_public": False,
             "web_allowed": web,
             "retries": 0,
+            "parts": [],
             "docs": [],
             "citations": [],
             "trace": [],

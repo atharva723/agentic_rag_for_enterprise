@@ -112,8 +112,10 @@ const staff = (() => {
     document.querySelectorAll("[data-users]").forEach((link) => (link.textContent = n ? `Users (${n})` : "Users"));
   }
 
-  // Forgets the key and hides the page again.
-  function lock(text) {
+  // Forgets the key and hides the page again, with words that fit how the person got in.
+  function lock() {
+    if (document.body.classList.contains("gated")) return; // several refused requests lock the page once
+    const text = adminKey.get() ? "The emergency key was not accepted. Use it again to carry on." : "Your access ended. Reload the page to sign in again.";
     adminKey.clear();
     showGate("Staff only", text);
   }

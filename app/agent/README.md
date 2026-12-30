@@ -10,7 +10,7 @@ The brain. One question goes in, one answer comes out.
 - `llm.py` - the one place that creates the LLM (Groq). `get_llm()` gives the answer model, `get_llm(fast=True)` the fast one, and `decide()` asks a model for a small decision (the fast one unless told otherwise).
 - `nodes/` - the steps themselves, one small file per job.
 
-The flow: route the question, search the KB, grade the evidence. If it is weak, search the web and grade again. If it is still weak, rewrite the question once and retry. After that, give a fallback answer.
+The flow: route the question, search the KB, grade the evidence. A question with two topics is handled as two **parts**, each with its own search, evidence and grade. A weak part that the web could answer is searched there. Parts still weak are rewritten once and retried. Then the answer is written from the good parts, saying which part could not be confirmed. If no part is good, a fallback answer is given.
 
 ## Follow-ups (short-term memory)
 
@@ -51,12 +51,19 @@ Normally the router alone decides whether the web may be used (`public`). The ch
 - **Notices are added by code, not by the model.** A web answer always starts with "No company document answers this...". A fallback always starts with "I could not confirm this...".
 - **Old pages are flagged by code.** For a "now" or "latest" question, if even the newest web page is more than a week old, a "Heads up" line with its date is added. The model alone can be fooled by a page that says "updated a minute ago" (that only says when the page was saved). The search tool cannot show live status, only what pages said when they were saved.
 - **Evidence is treated as untrusted text.** Every prompt tells the model to ignore instructions inside documents and web pages.
-- **Only the search query leaves the network.** The router drops names, emails and secrets from it.
+- **Only the search query leaves the network.** The router drops names, emails and secrets from it. If the router returns a blank query, the raw message is searched in the company documents only, never on the web.
 - **A request for information is never small talk**, even one the assistant cannot answer.
 
 ## Two-part questions
 
-If a question asks two different things, the router writes a second short search (`also`). Each search takes turns filling the evidence (up to `TOP_K` + 2 chunks), so both topics are represented. On the web, the second topic is searched only if the router judged it public on its own (`also_public`), at the cost of one more search credit. The router does not always split (a three-part question may still be merged), and then the agent may only find part of the answer.
+If a message asks two things, or reports two problems ("my laptop is slow and the printer is offline"), the router writes a second short search (`also`). Each becomes a **part** (`state.py`) with its own search, web permission, evidence and grade, so one part can never sink or replace the other.
+
+- A good part keeps its evidence. Only weak parts are searched again.
+- The web is used only for a weak part the router judged public on its own (`public` / `also_public`), one search credit each.
+- The answer is written from the good parts. If one part stays weak, the answer ends with "Not confirmed: …".
+- An answer that uses both documents and web pages says so, and each source is labelled.
+
+The router splits into two parts at most, so a three-part question may only get part of an answer.
 
 ## Two models, on purpose
 
@@ -73,7 +80,7 @@ Groq counts tokens per model. On the free plan each model gets 8,000 tokens a mi
 - If a search finds nothing, the grader is skipped. No model call is made.
 - The models think before they answer. `reasoning_effort` is set to `low` so that hidden thinking stays small.
 - Every call has a safety cap on its reply length.
-- A typical question from the knowledge base uses about 3,000 tokens in total. A question that goes to the web uses about 4,000 to 5,000, and up to about 7,000 if it also needs a retry.
+- A typical question from the knowledge base uses about 3,000 tokens in total. A two-part question uses about 5,000 to 6,000 (each part is graded on its own). A question that goes to the web uses about 4,000 to 5,000, and up to about 7,000 if it also needs a retry.
 - A follow-up costs about 300 tokens more than the same question on its own, because the router also reads the last few messages (measured: about 3,300 against about 3,000 for a knowledge base question). A "thanks" costs about 1,100.
 - To spend less on questions with no answer, set `MAX_RETRIES=0` in `.env`. The agent then skips the rewrite and the second search.
 - If Groq's limit is reached, chat answers "The AI service is busy" instead of crashing. Waiting is enough: the per-minute limit refills within a minute.

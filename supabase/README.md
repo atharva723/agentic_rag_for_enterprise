@@ -82,7 +82,7 @@ Limits to know:
 
 Good to know:
 - If the earlier messages cannot be loaded (a Supabase problem), the question is still answered, on its own, with a warning. If the answer cannot be saved, it is still returned, with a warning, but it is not in the chat history.
-- A question is saved only after it was answered. If the page gives up waiting and asks again, the first answer may have been saved after all, so the chat can hold the question twice. Reload the page to see what was saved.
+- A question is saved only after it was answered. If the page gives up waiting, **Try again** first looks for the saved answer, so the chat holds the question twice only if it is pressed while the answer is still being made.
 - The login token is checked when a request arrives. If it runs out while the agent is still working (rare), the answer is shown but not saved.
 - Reading a chat returns its newest 200 messages (500 at most), oldest first.
 - The audit log is a local SQLite file (`data/audit.db`) that is also copied to Supabase (see "The audit trail" below). It records the user id and the chat id of every question asked in a saved chat, and keeps each row for `AUDIT_RETENTION_DAYS` (90 by default).
@@ -100,7 +100,7 @@ Good to know:
 
 The audit tables work the other way round from the chat tables. Nobody owns a row, and nobody but our server may touch them.
 
-- `query_audit` has one row per question: the question as typed, who asked and in which chat, the decision path, the result (`ok`, `busy` when the AI service said no, or `error`), how long it took, the tokens each model used, the router's decision, the time of each step, the evidence the grader saw, the sources cited, and whether the Web search button was on. It never holds the answer. `ingest_log` has one row per document upload attempt and per document deleted from the knowledge base. Its `status` is `ok`, `rejected` (refused before it was read: type or size), `failed` or `deleted`, with the reason when it failed.
+- `query_audit` has one row per question: the question as typed, who asked and in which chat, the decision path, the result (`ok`, `busy` when the AI service said no, or `error`), how long it took, the tokens each model used, the router's decision, the time of each step, the evidence behind the answer, the sources cited, and whether the Web search button was on. It never holds the answer. `ingest_log` has one row per document upload attempt and per document deleted from the knowledge base. Its `status` is `ok`, `rejected` (refused before it was read: type or size), `failed` or `deleted`, with the reason when it failed.
 - Row-level security is on and there is no policy. The publishable key and every signed-in user are refused, even for their own questions. The server uses the secret key, and `audit_schema.sql` gives that role only select, insert and delete. Nothing can update a record, so the trail is add-only. Old records are deleted when they pass `AUDIT_RETENTION_DAYS`, and when their person deletes their account.
 - A record is saved to `data/audit.db` first and copied here in the background (`app/audit.py`). Each record has its own id, so copying it twice never doubles it. If Supabase cannot be reached, records wait in the local file. Free projects pause after a week without use: open the dashboard to wake it, and the waiting records are copied by themselves.
 - `AUDIT_SYNC=False` in `.env` switches the copy off. The secret key is then used at run time only to suspend and delete accounts.

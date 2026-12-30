@@ -1,6 +1,6 @@
 // System Health: are the services the assistant depends on working?
 // Data: GET /api/staff/health (the checks, which the server keeps for 30 seconds). See app/control/system.py.
-// The page is hidden until the server accepts the admin key (staff.js).
+// The page is hidden until staff.js has checked the sign-in.
 // Text from the server goes in with textContent only (el() in common.js), so nothing a service says can inject HTML.
 
 const showNote = (text, tone = "") => Object.assign($("note"), { textContent: text, className: `form-note ${tone}`.trim(), hidden: !text });
@@ -33,7 +33,7 @@ async function refreshHealth(fresh = false) {
   if (!loaded) showSkeletons(); // a check can take up to 10 seconds
   const reply = await portal.get("health", { fresh: fresh ? "true" : "" });
   setBusy("#refresh", false);
-  if (reply.status === 401) return; // the key was refused: the page is locked, and asks for it again
+  if (reply.status === 401) return; // the page is locked
   showNote(reply.ok ? "" : problem(reply), "bad");
   if (reply.ok) {
     showHealth(reply.body);

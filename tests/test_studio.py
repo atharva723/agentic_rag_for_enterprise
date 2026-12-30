@@ -52,7 +52,7 @@ def test_a_question_keeps_its_settings_even_if_someone_publishes_while_it_runs(f
 def test_the_model_of_a_step_and_the_results_per_search_are_the_published_ones(fake_llm, pinecone):
     store.add_chunks([Document(page_content=f"vpn note {n}", metadata={"source": f"{n}.md"}) for n in range(5)])
     studio.publish(0, {"model:generate_answer": "fast", "top_k": 2})
-    answerer.generate_answer({"question": "vpn", "source_used": "private_kb", "docs": []})
+    answerer.generate_answer({"question": "vpn", "parts": []})
     assert fake_llm.models == ["fast"] and len(store.search("vpn")) == 2
 
 

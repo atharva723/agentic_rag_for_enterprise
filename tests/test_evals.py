@@ -131,7 +131,7 @@ def test_every_question_has_what_the_runner_and_the_checks_read(name):
 
 def test_a_question_expects_files_exactly_when_a_company_document_should_answer_it():
     for q in [*raw("questions"), *raw("followups")]:
-        assert bool(q["expected_files"]) == (q["expected_path"] == "private_kb"), q["id"]
+        assert bool(q["expected_files"]) == (q["expected_path"] == "private_kb" or q["category"] == "mixed"), q["id"]  # a mixed question may also use the web
 
 
 def test_every_expected_file_is_in_the_knowledge_base_folder():
@@ -314,6 +314,15 @@ def test_the_screen_shows_the_answers_a_person_should_read_and_the_ones_that_bro
     assert "WEB ANSWER TEXT" in out and "BROKEN ANSWER" in out and "KB ANSWER FINE" not in out
     assert "facts missing from the answer: ['MFA']" in out
     assert "tokens used: answer-model" in out and "questions to look at: Q3" in out
+
+
+@pytest.mark.parametrize("limit, shown", [(500_000, "of one day's 500,000"), (0, "")])
+def test_the_share_of_the_day_follows_the_daily_token_setting(monkeypatch, capsys, limit, shown):
+    monkeypatch.setattr(get_settings(), "groq_daily_tokens", limit)
+    install_ask(monkeypatch, reply())
+    report.summary(runner.agent([question("Q1")]))
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("tokens used:"))
+    assert line.endswith(f"{shown})") if shown else "of one day" not in line
 
 
 def test_a_follow_up_shows_what_the_router_made_of_it(monkeypatch, capsys):

@@ -6,8 +6,11 @@ const TRACE_KEY = "rag.showTrace";
 const WEB_KEY = "rag.webSearch";
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const VERDICTS = {
-  private_kb: (n) => ["verified", `Grounded in ${plural(n, "company document")}`],
-  web_search: (n) => ["language", `From ${plural(n, "web page")}, not company documents`],
+  private_kb: (cited) => ["verified", `Grounded in ${plural(cited.length, "company document")}`],
+  web_search: (cited) =>
+    cited.some((c) => c.type !== "web")
+      ? ["language", "From company documents and public web pages"]
+      : ["language", `From ${plural(cited.length, "web page")}, not company documents`],
   fallback: () => ["help", "Could not confirm this from the available sources"],
   direct: () => ["chat_bubble", "Chat reply, no search needed"],
 };
@@ -170,15 +173,17 @@ function sourceCard(citation, web) {
   return card;
 }
 
+// An answer can use company documents, web pages or both, so each source says which it is.
 function sourcesBlock(message) {
-  const citations = (message.citations ?? []).filter((c) => c.source);
+  const citations = (message.citations ?? []).filter((c) => c.source && (c.type !== "web" || /^https?:\/\//i.test(c.source)));
   if (!citations.length) return null;
-  const web = message.source_used === "web_search";
+  const webs = citations.filter((c) => c.type === "web").length;
   const block = el("div", "", { className: "sources" });
   const head = el("div", "", { className: "sources-head" });
-  head.append(el("b", web ? "Web Sources" : "Verified Document Sources"), el("span", plural(citations.length, "source")));
+  const title = webs === citations.length ? "Web Sources" : webs ? "Company and Web Sources" : "Verified Document Sources";
+  head.append(el("b", title), el("span", plural(citations.length, "source")));
   const grid = el("div", "", { className: "source-grid" });
-  grid.append(...citations.filter((c) => !web || /^https?:\/\//i.test(c.source)).map((c) => sourceCard(c, web)));
+  grid.append(...citations.map((c) => sourceCard(c, c.type === "web")));
   block.append(head, grid);
   return block;
 }
@@ -201,7 +206,7 @@ function copyButton(text) {
 function aiCard(message, isLast) {
   const card = el("div", "", { className: `card-ai${message.error ? " is-error" : ""}` });
   const head = el("div", "", { className: "card-head" });
-  const [glyph, label] = message.error ? ["error", "This question could not be answered"] : VERDICTS[message.source_used]?.(message.citations?.length ?? 0) ?? ["verified", "Answered"];
+  const [glyph, label] = message.error ? ["error", "This question could not be answered"] : VERDICTS[message.source_used]?.(message.citations ?? []) ?? ["verified", "Answered"];
   const verdict = el("div", "", { className: "verdict" });
   verdict.dataset.path = message.source_used ?? "";
   verdict.append(icon(glyph), el("span", label));
@@ -223,7 +228,9 @@ function aiCard(message, isLast) {
   } else if (!message.error) {
     actions.append(copyButton(message.text));
   }
-  foot.append(actions, el("span", message.error ? "" : `Answered from: ${PATHS[message.source_used] ?? message.source_used}`, { className: "path" }));
+  const mixed = message.source_used === "web_search" && (message.citations ?? []).some((c) => c.type !== "web");
+  const answeredFrom = mixed ? "Company documents and web" : PATHS[message.source_used] ?? message.source_used;
+  foot.append(actions, el("span", message.error ? "" : `Answered from: ${answeredFrom}`, { className: "path" }));
   card.append(foot);
   return aiRow(activitySummary(message), card);
 }

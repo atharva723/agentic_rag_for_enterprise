@@ -26,8 +26,9 @@ route:
 
 query: for "kb", a short search query for the message. Fix typos, spell out abbreviations, keep product names and error codes, drop the story. Never include names, emails, phone numbers, passwords or other secrets. For "direct", repeat the message.
 
-also: if the message asks two different questions, put the first in query and the second here. Each is its own short search query, so never merge them. Otherwise an empty string.
+also: if the message asks two different questions or reports two different problems, put the first in query and the second here. Each is its own short search query, written by the same rules as query, so never merge them. Otherwise an empty string.
 Example with two questions: "What is the VPN gateway, and who approves a software request?" gives query "VPN gateway address" and also "who approves a software request".
+Example with two problems: "My laptop is slow and the printer shows offline" gives query "laptop running slowly" and also "printer shows offline".
 Example with one question: "How do I reset my password?" gives query "reset password" and also "".
 
 public: true if public web pages could answer it: a software vendor's documentation, outages, service status, news, announcements, versions, or how-to for a public product (Windows, Microsoft 365, Teams, Chrome), even if the company uses that product. false if it needs the company's own information: its policies, systems, accounts, passwords, people, tickets, stores or equipment.
@@ -89,7 +90,7 @@ FALLBACK = """You are the IT support assistant of a company. The company documen
 
 Write a short, careful reply:
 - Do not state or invent any company facts: no names, numbers, links, policies or settings.
-- If you can safely help with general good practice, give at most 3 short tips.
+- If you can safely help, give at most 3 short checks that change nothing (look, restart, reconnect a cable). Never suggest removing, reinstalling, resetting or changing settings: company rules may forbid it.
 - If the question asks for private company data (passwords, credentials, personal details, tickets, the status of the company's own systems, one person's or one store's equipment), say you cannot provide that.
 - If the question is about a public vendor's service or news, say where to look (for example the vendor's official status page), without a link.
 - End by suggesting the employee contact the IT Service Desk.
@@ -108,21 +109,33 @@ def format_history(history: list[dict]) -> str:
     return "\n".join(f"User: {h['question']}\nAssistant: {h['answer']}" for h in history)
 
 
-def format_evidence(docs: list[Document]) -> str:
-    """Show each piece of evidence with where it came from. Stops before MAX_EVIDENCE_CHARS."""
-    parts, used = [], 0
+def is_web(doc: Document) -> bool:
+    return str(doc.metadata.get("source", "")).startswith("http")
+
+
+def _block(doc: Document) -> str:
+    """One piece of evidence with where it came from."""
+    meta = doc.metadata
+    source = str(meta.get("source", "unknown"))
+    if is_web(doc):  # a web page: show its title, address and age
+        head = f"Source: {meta.get('title') or source} - {source}"
+        if meta.get("published_date"):
+            head += f" (published {meta['published_date']})"
+    else:  # a knowledge base chunk: the chunk text already starts with its document title and section
+        head = f"Source: {source}"
+    return f"{head}\n{doc.page_content}"
+
+
+def fitting(docs: list[Document]) -> list[Document]:
+    """The evidence that fits in one prompt (MAX_EVIDENCE_CHARS), in order. Sources are cited from exactly this list."""
+    kept, used = [], 0
     for doc in docs:
-        meta = doc.metadata
-        source = str(meta.get("source", "unknown"))
-        if source.startswith("http"):  # a web page: show its title, address and age
-            head = f"Source: {meta.get('title') or source} - {source}"
-            if meta.get("published_date"):
-                head += f" (published {meta['published_date']})"
-        else:  # a knowledge base chunk: the chunk text already starts with its document title and section
-            head = f"Source: {source}"
-        block = f"{head}\n{doc.page_content}"
-        if parts and used + len(block) > MAX_EVIDENCE_CHARS:
+        used += len(_block(doc))
+        if kept and used > MAX_EVIDENCE_CHARS:
             break
-        parts.append(block)
-        used += len(block)
-    return "\n\n".join(parts)
+        kept.append(doc)
+    return kept
+
+
+def format_evidence(docs: list[Document]) -> str:
+    return "\n\n".join(_block(doc) for doc in fitting(docs))

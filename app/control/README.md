@@ -8,7 +8,7 @@ The staff portal's numbers. It reads the audit log (and Pinecone, for the docume
   - `outcome_of(status, source)` - the one word for how a question ended: `company_docs`, `web`, `chat`, `unconfirmed`, `busy` or `error`.
   - `match(...)` - the filters of every list as SQL (period or dates, person, words, outcome, tokens), so a filter means the same everywhere.
   - `executions(...)` - one page of questions, newest first. `total` counts every match, and `next` is where the page after this one starts (`None` at the end).
-  - `execution(id)` - one question in full: its steps with their times, the router's decision, the evidence the grader saw, the sources, the error if there was one, its `flags` (weak evidence, rewritten, slow, web search on) and `recorded` (was it kept in detail, or is it an older row).
+  - `execution(id)` - one question in full: its steps with their times, the router's decision, the evidence behind the answer, the sources, the error if there was one, its `flags` (weak evidence, rewritten, slow, web search on) and `recorded` (was it kept in detail, or is it an older row).
   - `log_facts()` - how much the log holds and how the copy to Supabase is doing. Only the audit check of System Health uses it.
   - `read`, `list_item`, `period_of`, `like_text` and `read_json` - the small helpers the other reports share.
 - `sessions.py` - the chats. `sessions(...)` gives one page of chats, the one with the newest question first, with `attention` (problems not reviewed) and `tokens`, and `totals` for everything the filters match. `session(id)` gives one chat with each question's flags. `with_answers(chat)` adds each answer, read from the chat's saved messages.

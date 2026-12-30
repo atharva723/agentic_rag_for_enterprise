@@ -5,7 +5,7 @@
     python -m evals --k 8                   score the first 8 chunks of each search instead of top_k from the settings
     python -m evals --agent                 ask the real agent a sample of 10 questions and check the answers (spends Groq tokens)
     python -m evals --agent --judge         the same, and an AI judge scores each answer made from evidence (spends more tokens)
-    python -m evals --agent --all           all 33 questions (a big bite out of the free daily Groq budget)
+    python -m evals --agent --all           all 37 questions (a big bite out of the free daily Groq budget)
     python -m evals --agent --followups     the 11 follow-up questions, each with the earlier messages of its chat
     python -m evals --agent --budget 20000  stop before a question that could push any one model over this many tokens
     python -m evals --agent --draft d.json  try unpublished Agent Studio changes ({"setting": value}, see app/studio.py) without publishing them

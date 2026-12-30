@@ -1,6 +1,6 @@
 // Agent Studio: a map of the agent as it runs now, the path one question took, and editing what each step is told and asks.
 // Data: GET /api/staff/agent (app/control/agent_map.py), POST /api/staff/agent/publish and /restore (app/studio.py), and
-// GET /api/staff/executions for the paths. See app/api/control.py. The page is hidden until the server accepts the admin key (staff.js).
+// GET /api/staff/executions for the paths. See app/api/control.py. The page is hidden until staff.js has checked the sign-in.
 // Text goes in with textContent only (el() in common.js), so a prompt or a question cannot inject HTML.
 
 const BOX = { width: 168, height: 56, gap: 16, row: 52, left: 56, edge: 16 }; // the map's sizes, in pixels
@@ -429,7 +429,7 @@ const showTestNote = (text, tone = "") => Object.assign($("test-note"), { textCo
 async function watchTest() {
   clearTimeout(testing);
   const reply = await portal.get("agent/test");
-  if (reply.status === 401) return; // the key was refused: the page is locked, and asks for it again
+  if (reply.status === 401) return; // the page is locked
   if (!reply.ok) {
     testing = setTimeout(watchTest, 6000); // a hiccup: try again a little later
     return;
@@ -498,7 +498,7 @@ async function openPage() {
   if (!agent) $("map").replaceChildren(portal.skeleton(6));
   const [reply] = await Promise.all([portal.get("agent"), listQuestions()]);
   setBusy("#refresh", false);
-  if (reply.status === 401) return; // the key was refused: the page is locked, and asks for it again
+  if (reply.status === 401) return; // the page is locked
   showNote(reply.ok ? "" : problem(reply), "bad");
   if (!reply.ok) {
     if (!agent) $("map").replaceChildren();

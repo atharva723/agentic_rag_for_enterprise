@@ -295,5 +295,43 @@
     "expected_files": [],
     "must_mention": [],
     "notes": "Private personal contact information; no supported source."
+  },
+  {
+    "id": "Q34",
+    "category": "mixed",
+    "question": "How do I connect to the VPN from home, and which company supplies the office coffee machines?",
+    "expected_path": "private_kb",
+    "expected_files": ["vpn-remote-access-guide.md"],
+    "must_mention": ["vpn.novaretail.example", "Not confirmed"],
+    "no_web": true,
+    "notes": "One part is in the documents, one is not: keep the first and say the second is missing."
+  },
+  {
+    "id": "Q35",
+    "category": "mixed",
+    "question": "What should I do first if my work laptop is stolen, and what is new in the latest Windows 11 update?",
+    "expected_path": "web_search",
+    "expected_files": ["lost-or-stolen-device-and-security-incidents.md"],
+    "must_mention": ["+1-555-0142"],
+    "notes": "Company part first, public part second: the second must still reach the web."
+  },
+  {
+    "id": "Q36",
+    "category": "mixed",
+    "question": "Is Microsoft Teams down today, and what should I do first if my work laptop is stolen?",
+    "expected_path": "web_search",
+    "expected_files": ["lost-or-stolen-device-and-security-incidents.md"],
+    "must_mention": ["+1-555-0142"],
+    "notes": "Web pages must not replace the company's incident steps."
+  },
+  {
+    "id": "Q37",
+    "category": "mixed",
+    "question": "My laptop is very slow, and an email just asked me for my password.",
+    "expected_path": "private_kb",
+    "expected_files": ["laptop-troubleshooting.md", "phishing-and-social-engineering.md"],
+    "must_mention": ["security@novaretail.example"],
+    "no_web": true,
+    "notes": "Two problems in one sentence, not two questions."
   }
 ]

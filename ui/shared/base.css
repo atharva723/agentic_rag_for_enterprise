@@ -231,7 +231,7 @@ dialog.sheet .row { display: flex; gap: 8px; justify-content: flex-end; flex-wra
 .form-note.bad { color: var(--error); }
 .form-note.good { color: var(--secondary); }
 
-/* ============ Gates: sign-in before the chat, the admin key before a staff page, the account box and the login page ============ */
+/* ============ Gates: sign-in before the chat, staff access before a staff page, the account box and the login page ============ */
 
 body.gated .topbar, body.gated .shell, body.gated .page-header, body.gated .page-main { display: none; }
 body:not(.gated) .gate { display: none; }

@@ -1,6 +1,6 @@
 // Overview: is the assistant working, and where is it failing? Every number comes from GET /api/staff/overview (see app/control/runs.py), and
 // the strip of services from GET /api/staff/health (see app/control/system.py).
-// The page is hidden until the server accepts the admin key (staff.js).
+// The page is hidden until staff.js has checked the sign-in.
 
 const TONES = { private_kb: "kb", web_search: "web", fallback: "warn", direct: "chat" }; // the bar colour of each way of answering
 
@@ -90,7 +90,7 @@ function showHealth(services, failure = "") {
 async function refreshHealth() {
   const reply = await portal.get("health");
   if (reply.ok) showHealth(reply.body.services);
-  else if (reply.status !== 401) showHealth(null, problem(reply)); // a 401 has locked the page, which asks for the key again
+  else if (reply.status !== 401) showHealth(null, problem(reply)); // a 401 has locked the page
 }
 
 function showReport(report) {
@@ -118,7 +118,7 @@ async function refreshOverview() {
       $("kpis").classList.remove("loading");
       for (const id of ["usage-chart", "source-bars", "usage-bars", "recent-rows"]) $(id).replaceChildren();
     }
-    if (reply.status !== 401) showNote(problem(reply), "bad"); // a 401 has locked the page, which asks for the key again
+    if (reply.status !== 401) showNote(problem(reply), "bad"); // a 401 has locked the page
   }
 }
 

@@ -1,10 +1,10 @@
 """What a run says on the screen. It reads only the saved shape of a case and a run (see results.py), so it shows a finished run as well as a running one."""
 from collections import defaultdict
 
+from app.config import get_settings
 from evals import metrics
 
-DAILY_TOKENS = 200_000  # Groq free plan, per model
-SHOW_ANSWER = {"web", "no_answer", "direct", "followup"}  # a person should read these answers: no rule can judge them
+SHOW_ANSWER = {"web", "no_answer", "direct", "followup", "mixed"}  # a person should read these answers: no rule can judge them
 
 
 def _tick(good: bool) -> str:
@@ -92,8 +92,10 @@ def summary(run: dict) -> None:
             )
         elif judge:
             print("AI judge: no answer was made from evidence, so nothing was judged")
+        limit = get_settings().groq_daily_tokens  # 0 = show no limit
         for model, tokens in sorted(scores["tokens"].items()):
-            print(f"tokens used: {model:22} {tokens:7,}  ({tokens / DAILY_TOKENS:.0%} of one day's {DAILY_TOKENS:,})")
+            share = f"  ({tokens / limit:.0%} of one day's {limit:,})" if limit else ""
+            print(f"tokens used: {model:22} {tokens:7,}{share}")
         if cases:
             print(f"passed every check: {scores['passed']}/{scores['questions']} | average per question: {sum(scores['tokens'].values()) / len(cases):,.0f} tokens")
     print("questions to look at:", " ".join(metrics.problems(run)) or "none")

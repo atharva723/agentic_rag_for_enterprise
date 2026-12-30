@@ -22,7 +22,7 @@ function page({ me = null, key = "", request = null } = {}) {
   const elements = Object.fromEntries(["gate", "gate-title", "gate-text", "gate-actions", "gate-key", "lock-btn"].map((id) => [id, element()]));
   const users = { hidden: true, textContent: "Users" };
   const classes = new Set(["gated"]);
-  const body = { dataset: {}, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } };
+  const body = { dataset: {}, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) } };
   const store = new Map(key ? [["rag.adminKey", key]] : []);
   const sandbox = {
     console, Intl, Response, Headers, AbortSignal,
@@ -110,4 +110,14 @@ function page({ me = null, key = "", request = null } = {}) {
 
   p.sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
   assert.strictEqual((await p.staff.check("any")).status, 0, "a failed fetch does not throw");
+
+  p = page({ me: { role: "staff", aal: "aal1" } });
+  await p.open();
+  p.staff.lock();
+  assert.ok(p.gated() && /sign in again/.test(p.text()) && !/key/.test(p.text()), "an account whose access ended is told to sign in again, not to find a key");
+  p = page({ key: "the-key" });
+  await p.open();
+  p.staff.lock();
+  p.staff.lock(); // a second refused request
+  assert.ok(p.gated() && /emergency key/.test(p.text()) && p.adminKey.get() === "", "a refused emergency key is named, and forgotten");
 })().catch((error) => { console.error(error.message); process.exit(1); });

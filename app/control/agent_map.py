@@ -12,13 +12,13 @@ from app.config import get_settings
 # step -> (what it does, its AI calls as (name in studio.MODELS, what for), the prompts it sends, the numbers that change it)
 STEPS = {
     "route_question": (
-        "Decides if this is an IT question or small talk, writes the search words, and judges if the web may be used.",
+        "Decides if this is an IT question or small talk, writes the search words (splitting two problems), and judges if the web may be used.",
         [("route_question", "")], ["ROUTER", "FOLLOW_UP"], ["memory_turns"],
     ),  # fmt: skip
     "retrieve_kb": ("Finds the pieces of the company documents closest to the search words.", [], [], ["top_k"]),
     "search_web": ("Searches public web pages, only when that is allowed.", [], [], ["top_k"]),
     "grade_evidence": (
-        "Checks whether the evidence is good enough to answer from.",
+        "Checks whether the evidence for each part of the question is good enough to answer from.",
         [("grade_documents", "for documents"), ("grade_web", "for web pages")], ["GRADER", "KB_GRADER_RULE", "WEB_GRADER_RULE"], ["max_retries"],
     ),  # fmt: skip
     "rewrite_query": ("Writes a different search when the evidence was weak.", [("rewrite_query", "")], ["REWRITER"], []),

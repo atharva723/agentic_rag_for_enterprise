@@ -6,9 +6,13 @@ from langchain_core.documents import Document
 
 from app import studio
 from app.agent import llm, prompts
-from app.agent.state import AgentState, asked
+from app.agent.state import AgentState, asked, take_turns
 
 WEB_NOTICE = "No company document answers this, so the answer below comes from public web sources. Please check it before acting on it."
+MIXED_NOTICE = "Part of this answer comes from public web pages, not company documents. Please check that part before acting on it."
+MISSING_NOTICE = "Not confirmed: {parts}. Please ask the IT Service Desk about that."
+MIXED_RULE = "- Only some of the evidence is from web pages. Items named by file are company documents: follow them for company rules.\n"
+MISSING_RULE = "- The evidence does not cover: {parts}. Do not answer or guess that part. A note about it is added after your answer.\n"
 FALLBACK_NOTICE = "I could not confirm this from the company documents or the web, so treat the answer below as general guidance only."
 COMPANY_ONLY_NOTICE = "I could not confirm this from the company documents, so treat the answer below as general guidance only."
 LIVE_WORDS = re.compile(r"\b(now|today|current|currently|latest|newest|recent|recently|this (?:week|month|year))\b", re.IGNORECASE)
@@ -54,32 +58,47 @@ def _reply(prompt: str, step: str) -> str:
     return text or "The assistant sent an empty reply. Please ask again."
 
 
-def _citations(docs: list[Document], kind: str) -> list[dict]:
+def _citations(docs: list[Document]) -> list[dict]:
     """One entry per source (a file name or a web address), in the order the evidence was found."""
     found: dict[str, dict] = {}
     for doc in docs:
         meta = doc.metadata
+        kind = "web" if prompts.is_web(doc) else "kb"
         found.setdefault(meta["source"], {"source": meta["source"], "type": kind, "title": meta.get("title", "")})
     return list(found.values())
 
 
 def generate_answer(state: AgentState) -> dict:
-    """Reads: question (restated, for a follow-up), docs, source_used. Writes: answer, citations, trace.
+    """Reads: question (restated, for a follow-up), parts. Writes: answer, docs (what the model read), source_used, citations, trace.
 
-    Answers ONLY from the evidence. A web answer always starts with a notice that it is not from company documents.
+    Answers ONLY from the parts with good evidence, and says which part could not be confirmed. An answer that uses web pages always
+    starts with a notice that it is not all from company documents. Sources are cited only for evidence the model was given.
     """
     question = asked(state)
-    web = state["source_used"] == "web_search"
-    extra = studio.value("WEB_RULE").format(today=date.today().isoformat()) if web else ""  # the model cannot know the date, so a stale page would look current
-    prompt = studio.value("ANSWER").format(question=question, evidence=prompts.format_evidence(state["docs"]), extra=extra)
+    good = [p for p in state["parts"] if p["grade"] == "good"]
+    missing = "; ".join(f"“{p['query']}”" for p in state["parts"] if p["grade"] != "good")
+    docs = prompts.fitting(take_turns([p["docs"] for p in good]))
+    web_docs = [d for d in docs if prompts.is_web(d)]
+    used_web, used_kb = bool(web_docs), len(web_docs) < len(docs)
+    extra = studio.value("WEB_RULE").format(today=date.today().isoformat()) if used_web else ""  # the model cannot know the date, so a stale page would look current
+    if used_web and used_kb:
+        extra += MIXED_RULE
+    if missing:
+        extra += MISSING_RULE.format(parts=missing)
+    prompt = studio.value("ANSWER").format(question=question, evidence=prompts.format_evidence(docs), extra=extra)
     answer = _reply(prompt, "generate_answer")
-    if web:
-        notices = [WEB_NOTICE, _age_warning(question, state["docs"])]
+    if used_web:
+        notices = [MIXED_NOTICE if used_kb else WEB_NOTICE, _age_warning(question, web_docs)]
         answer = "\n\n".join([n for n in notices if n] + [answer])
+    if missing:
+        answer += "\n\n" + MISSING_NOTICE.format(parts=missing)
+    came_from = " and ".join(name for name, used in (("PRIVATE KB", used_kb), ("WEB SEARCH", used_web)) if used)
     return {
         "answer": answer,
-        "citations": _citations(state["docs"], "web" if web else "kb"),
-        "trace": [f"Answer generated from {'WEB SEARCH' if web else 'PRIVATE KB'}"],
+        "docs": docs,
+        "source_used": "web_search" if used_web else "private_kb",
+        "citations": _citations(docs),
+        "trace": [f"Answer generated from {came_from}"],
     }
 
 
@@ -93,13 +112,13 @@ def answer_direct(state: AgentState) -> dict:
 
 
 def fallback_answer(state: AgentState) -> dict:
-    """Reads: question (restated, for a follow-up), public. Writes: answer, source_used="fallback", citations, trace.
+    """Reads: question (restated, for a follow-up), parts. Writes: answer, source_used="fallback", citations, trace.
 
     Best-effort reply that always starts with a notice that the evidence was too weak. No sources are cited.
     The notice only mentions the web if the web could have helped (and was searched).
     """
     body = _reply(studio.value("FALLBACK").format(question=asked(state)), "fallback_answer")
-    notice = FALLBACK_NOTICE if state["public"] else COMPANY_ONLY_NOTICE
+    notice = FALLBACK_NOTICE if any(p["public"] for p in state["parts"]) else COMPANY_ONLY_NOTICE
     return {
         "answer": f"{notice}\n\n{body}",
         "source_used": "fallback",
