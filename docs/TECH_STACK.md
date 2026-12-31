@@ -1,37 +1,32 @@
-# Tech stack
+# 3. Tech stack
 
-Exact versions are pinned in `requirements.txt` (the app) and `requirements-dev.txt` (adds tests). Update this page when they change.
+Exact versions are in `requirements.txt`. All services have a free plan.
 
-## Services (all have a free plan)
+## The main pieces
 
-| Service | Used for |
-|---|---|
-| Groq | The language models: `openai/gpt-oss-20b` (small decisions) and `openai/gpt-oss-120b` (answers) |
-| Pinecone | Storing and searching the company documents |
-| Tavily | Public web search |
-| Supabase | Accounts, roles, saved chats, copies of the audit log and evaluation runs |
-
-## Python (3.11 or newer)
-
-| Library | Version | Used for |
+| Tool | Used for | Why this one |
 |---|---|---|
-| fastapi, uvicorn | 0.162.5, 0.54.0 | The web server |
-| pydantic-settings | 2.16.2 | Settings from `.env` |
-| python-multipart | 0.0.33 | File uploads |
-| langgraph | 1.2.21 | The agent's steps and routing |
-| langchain-core, langchain-groq | 1.8.0, 1.1.3 | Talking to Groq |
-| pinecone | 10.3.0 | Pinecone |
-| sentence-transformers, torch, transformers | 6.3.0, >=2.6, 5.23.0 | Turning text into numbers (embeddings) on your computer |
-| langchain-text-splitters | 1.1.3 | Cutting documents into chunks |
-| pypdf, python-docx | 7.0.1, 1.2.0 | Reading PDF and Word files |
-| PyJWT | 2.15.1 | Checking sign-in tokens |
-| httpx | 0.28.1 | Calling Tavily and Supabase (no SDKs) |
-| pytest | 9.2.0 | Tests |
+| **LangGraph** 1.2.21 | The agent's steps and routing | The flow has loops and choices; a graph shows them clearly and can report each step |
+| **FastAPI** 0.162.5 | The web server | Small, fast, checks input for you |
+| **Groq** (`gpt-oss-20b`, `gpt-oss-120b`) | The language models | Free, fast, strict JSON replies, and each model has its own daily limit |
+| **bge-small-en-v1.5** | Turning text into numbers (384 per chunk) | Free, runs on this computer. Beat `all-MiniLM-L6-v2` on our questions (95% vs 86% first hit) |
+| **Pinecone** 10.3.0 | Storing and searching chunks | Managed, free, nothing to run |
+| **Tavily** | Web search | Made for AI apps, returns short clean snippets |
+| **Supabase** | Accounts, roles, saved chats | Sign-in plus a Postgres database with row-level security |
+| **MCP** (`mcp` 2.4.1) | Tickets and documents | The open standard for giving an AI app tools (version 2026-07-28) |
+| **SQLite** | Audit log, settings, tickets, files | One file, no server, works offline |
+| **Plain HTML, CSS, JavaScript** | All pages | No build step, nothing to learn or update |
 
-The embedding model is `BAAI/bge-small-en-v1.5` (384 numbers per text).
+## Smaller parts
 
-## Web pages
+| Library | Used for |
+|---|---|
+| pydantic-settings | Settings from `.env` |
+| langchain-groq, langchain-text-splitters | Calling Groq, cutting documents |
+| sentence-transformers, torch, transformers | Running the embedding model |
+| pypdf, python-docx | Reading PDF and Word files, writing Word |
+| PyJWT | Checking login tokens and signing MCP passes |
+| httpx | Calling Tavily and Supabase directly (no SDKs) |
+| pytest | 1,100+ tests, none needing a key |
 
-Plain HTML, CSS and JavaScript. No framework and no build step. The only outside script is Supabase's sign-in library (2.119.2), kept in `ui/shared/vendor/`. Fonts and icons come from Google Fonts.
-
-Node.js is only needed for a few page tests.
+Next: [why it is built this way](DECISIONS.md).

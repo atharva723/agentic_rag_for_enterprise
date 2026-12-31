@@ -22,5 +22,9 @@ def running_label(step: str, state: dict) -> str:
         else "Writing the answer from the web results…" if answered_from == {True} else "Writing the answer from the company documents…",
         "answer_direct": "Writing a reply…",
         "fallback_answer": "Nothing could be confirmed, writing a careful answer…",
+        "draft_ticket": "Drafting a ticket for you to check…",
+        "show_tickets": "Looking up your tickets…",
+        "read_file": "Reading your file…",
+        "write_document": "Writing the document from the company documents…",
     }
     return labels.get(step, "Working…")

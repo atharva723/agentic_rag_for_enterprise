@@ -25,6 +25,11 @@ STEPS = {
     "generate_answer": ("Writes the answer using only the evidence.", [("generate_answer", "")], ["ANSWER", "WEB_RULE"], []),
     "answer_direct": ("Replies to greetings and small talk.", [("answer_direct", "")], ["DIRECT"], []),
     "fallback_answer": ("Says plainly that it could not confirm an answer.", [("fallback_answer", "")], ["FALLBACK"], []),
+    # The actions. Their AI model and wording are fixed in the code. They only write drafts: nothing changes until the person confirms
+    "draft_ticket": ("Writes a ticket draft for the person to check (the small model).", [], [], []),
+    "show_tickets": ("Looks up the person's tickets.", [], [], []),
+    "read_file": ("Answers about the attached file, checking it against company documents (the big model).", [], [], []),
+    "write_document": ("Writes a document draft from the company documents (the big model).", [], [], []),
 }
 TITLES = {
     "ROUTER": "Instructions", "FOLLOW_UP": "Added for a follow-up question", "GRADER": "Instructions", "KB_GRADER_RULE": "Extra rule for documents",
@@ -34,6 +39,10 @@ TITLES = {
 WHEN = {  # when an arrow that is not always taken is taken (the rules are after_router and after_grade in app/agent/graph.py)
     ("route_question", "retrieve_kb"): "IT question",
     ("route_question", "answer_direct"): "small talk",
+    ("route_question", "draft_ticket"): "raise or change a ticket",
+    ("route_question", "show_tickets"): "my tickets",
+    ("route_question", "read_file"): "about the file",
+    ("route_question", "write_document"): "make a document",
     ("grade_evidence", "generate_answer"): "good",
     ("grade_evidence", "search_web"): "weak, public",
     ("grade_evidence", "rewrite_query"): "weak, retry",

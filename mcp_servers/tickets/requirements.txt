@@ -1,0 +1,4 @@
+# Everything this server needs. Run it from the folder that holds mcp_servers/: python -m mcp_servers.tickets.server
+mcp==2.4.1
+PyJWT==2.15.1
+python-dotenv==1.2.4

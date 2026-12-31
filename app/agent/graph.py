@@ -9,17 +9,19 @@ from langgraph.graph import END, START, StateGraph
 from app import studio
 from app.agent import memory, progress
 from app.agent.nodes.answerer import answer_direct, fallback_answer, generate_answer
+from app.agent.nodes.files import read_file, write_document
 from app.agent.nodes.grader import grade_evidence
 from app.agent.nodes.retriever import retrieve_kb, search_web
 from app.agent.nodes.rewriter import rewrite_query
 from app.agent.nodes.router import route_question
+from app.agent.nodes.tickets import draft_ticket, show_tickets
 from app.agent.state import AgentState
 
 log = logging.getLogger(__name__)
 
 
-def after_router(state: AgentState) -> Literal["retrieve_kb", "answer_direct"]:
-    return "retrieve_kb" if state["route"] == "kb" else "answer_direct"
+def after_router(state: AgentState) -> Literal["retrieve_kb", "answer_direct", "draft_ticket", "show_tickets", "read_file", "write_document"]:
+    return {"kb": "retrieve_kb", "direct": "answer_direct", "ticket": "draft_ticket", "my_tickets": "show_tickets", "file": "read_file", "document": "write_document"}[state["route"]]
 
 
 def after_grade(state: AgentState) -> Literal["generate_answer", "search_web", "rewrite_query", "fallback_answer"]:
@@ -45,6 +47,10 @@ def build_graph():
     g.add_node(generate_answer)
     g.add_node(answer_direct)
     g.add_node(fallback_answer)
+    g.add_node(draft_ticket)
+    g.add_node(show_tickets)
+    g.add_node(read_file)
+    g.add_node(write_document)
 
     g.add_edge(START, "route_question")
     g.add_conditional_edges("route_question", after_router)
@@ -55,6 +61,8 @@ def build_graph():
     g.add_edge("generate_answer", END)
     g.add_edge("answer_direct", END)
     g.add_edge("fallback_answer", END)
+    for action in ("draft_ticket", "show_tickets", "read_file", "write_document"):
+        g.add_edge(action, END)
     return g.compile()
 
 
@@ -88,7 +96,9 @@ def _invoke_with_progress(start: dict, on_step: Callable[[dict], None]) -> Agent
     return result
 
 
-def ask(question: str, history: list[dict] | None = None, on_step: Callable[[dict], None] | None = None, web: bool = False) -> AgentState:
+def ask(
+    question: str, history: list[dict] | None = None, on_step: Callable[[dict], None] | None = None, web: bool = False, user=None, file_id: str = ""
+) -> AgentState:
     """Run the agent on one question and return the final state.
 
     history = the earlier exchanges of the SAME chat, oldest first: [{"question": ..., "answer": ...}]. Pass nothing for a chat's first message.
@@ -100,14 +110,22 @@ def ask(question: str, history: list[dict] | None = None, on_step: Callable[[dic
     web = True when the person turned web search on for this question. The company documents are still searched first, but the web may
     then be used even for a question the router judged company-only (see route_question). The search text is still the router's cleaned one.
 
+    user = the signed-in person (app/supabase/auth.py), for their tickets and files. file_id = the document attached to this question.
+    result["action"] is a draft (a ticket or a document) that the person must confirm before anything is created or changed.
+
     result["tokens"] says how many LLM tokens each model used for this question. It is also logged, so you can watch the free budget.
 
     The prompts, models and numbers are the ones published on the Agent Studio page (app/studio.py), the same from start to end.
     """
     with studio.pinned(), get_usage_metadata_callback() as usage:
+        recent = memory.recent(history)
         start = {
             "question": question,
-            "history": memory.recent(history),
+            "history": recent,
+            "user": user,
+            "file_id": file_id,
+            "last_answer": history[-1]["answer"] if recent else "",
+            "action": None,
             "query": question,
             "also": "",
             "public": False,

@@ -40,6 +40,7 @@ class MessageRequest(BaseModel):
 
     question: str = Field(min_length=2, max_length=3000)
     web: bool = False  # web search turned on in the chat page: the web may be used even for a question that looks company-only
+    file_id: str = Field("", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")  # the document attached in the chat page, in the documents server
 
 
 def failure(exc: ChatStoreError) -> HTTPException:
@@ -117,7 +118,7 @@ def open_chat(user: User, chat_id: UUID) -> tuple[str, dict | None, list[str]]:
     return chat_key, chat, warnings
 
 
-def answer_in_chat(user: User, chat_key: str, chat: dict | None, warnings: list[str], question: str, on_step=None, web: bool = False) -> dict:
+def answer_in_chat(user: User, chat_key: str, chat: dict | None, warnings: list[str], question: str, on_step=None, web: bool = False, file_id: str = "") -> dict:
     """Run the agent on the question, then audit and save the exchange. on_step hears about each step of the agent as it happens.
     web = the person turned web search on for this question. Raises a 429 HTTPException when the AI service is busy.
     Every run leaves an audit record: an answer, a busy AI service, or a crash (with the steps that ran). Writing it is best effort, so a
@@ -126,7 +127,7 @@ def answer_in_chat(user: User, chat_key: str, chat: dict | None, warnings: list[
     started = time.perf_counter()
     run = Run(question, user_id=user.id, conversation_id=chat_key, web=web)
     try:
-        result = run_agent(question, chats.history_from(chat["messages"]) if chat else [], run.watch(on_step) if on_step else None, web)
+        result = run_agent(question, chats.history_from(chat["messages"]) if chat else [], run.watch(on_step) if on_step else None, web, user, file_id)
     except HTTPException as exc:  # the AI service is busy (run_agent's only HTTP error): not the person's doing, so it does not count against them
         refund_question(user)
         run.fail("busy", exc)
@@ -153,6 +154,7 @@ def answer_in_chat(user: User, chat_key: str, chat: dict | None, warnings: list[
         "source_used": result["source_used"],
         "citations": result["citations"],
         "trace": result["trace"],
+        "action": result.get("action"),  # a draft for the person to confirm (app/api/actions.py)
         "saved": saved,
         "title": title,
         "warnings": warnings,
@@ -174,7 +176,7 @@ def send_message(chat_id: UUID, req: MessageRequest, user: User = Depends(allow_
     If the chat cannot be read (a Supabase problem), the question is still answered, on its own, with a warning. If the answer
     cannot be saved, it is still returned, with saved=false and a warning."""
     chat_key, chat, warnings = open_chat(user, chat_id)
-    return answer_in_chat(user, chat_key, chat, warnings, req.question, web=req.web)
+    return answer_in_chat(user, chat_key, chat, warnings, req.question, web=req.web, file_id=req.file_id)
 
 
 @router.post("/{chat_id}/messages/stream")
@@ -191,4 +193,4 @@ async def stream_message(chat_id: UUID, req: MessageRequest, user: User = Depend
     A chat that is not yours, a missing sign-in and a limit that is used up are still plain HTTP answers (404, 401, 429), sent before
     anything is streamed. The job runs in its own thread, so a page that closes mid-answer does not stop it: the answer is still saved."""
     chat_key, chat, warnings = await run_in_threadpool(open_chat, user, chat_id)  # blocking database calls: not on the event loop
-    return stream(lambda emit: answer_in_chat(user, chat_key, chat, warnings, req.question, lambda event: emit("step", event), req.web))
+    return stream(lambda emit: answer_in_chat(user, chat_key, chat, warnings, req.question, lambda event: emit("step", event), req.web, req.file_id))

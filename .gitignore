@@ -11,4 +11,6 @@ __pycache__/
 data/uploads/
 data/audit.db
 data/studio.db
+data/tickets.db
+data/documents.db
 data/evals/

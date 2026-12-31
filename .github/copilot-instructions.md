@@ -14,6 +14,7 @@ This is an IT help assistant (LangGraph, FastAPI, Pinecone, Groq, Tavily, Supaba
 - Never print or commit keys. `.env` is private; `.env.example` holds no real values.
 - Keep code small and clear. Reuse what exists. Comment only to say why.
 - `app/` calls only go downhill (see `app/README.md`).
+- `mcp_servers/` never imports `app/`, and `app/` never imports it. The model only drafts; writes happen after the person confirms.
 - Web pages: `textContent`, never `innerHTML`. No inline scripts or `<style>` blocks (`app/headers.py`).
 - In the agent: never send the raw message or company information to web search.
 - If `supabase/*.sql` changes, tell the user to run it again in the Supabase SQL editor.

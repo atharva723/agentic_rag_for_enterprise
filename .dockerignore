@@ -6,11 +6,13 @@
 data/uploads
 data/audit.db
 data/studio.db
+data/tickets.db
+data/documents.db
 data/evals
 tests
 evals
 docs
-notebooks
 BRD
 handover
 .github
+mcp_servers

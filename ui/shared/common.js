@@ -7,6 +7,7 @@ const PATHS = {
   web_search: "Public web search",
   fallback: "Not confirmed, general guidance only",
   direct: "Chat, no search",
+  action: "Tickets and files",
 };
 const CHAT_TIMEOUT_MS = 120_000; // the first question after a restart can be slow while the models load
 const UPLOAD_TIMEOUT_MS = 600_000; // a big PDF can take minutes to read and store
@@ -152,8 +153,8 @@ function friendlyDate(ts) {
   return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
-// A server health dot used by the chat sidebar.
+// The server's health answer (with what is switched on), or null when it cannot be reached. Used by the chat sidebar.
 async function checkHealth() {
   const reply = await call("/api/health", {}, 8000);
-  return reply.ok && reply.body.status === "ok";
+  return reply.ok && reply.body.status === "ok" ? reply.body : null;
 }

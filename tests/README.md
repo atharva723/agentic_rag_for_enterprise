@@ -18,6 +18,9 @@ The checks of the pages' own scripts (`*_check.js`) run under Node.js, and are s
 - `test_store.py` - Pinecone: re-upload, delete, warm-up and the Knowledge Base reads.
 - `test_ingest.py` - reading and cutting pdf, txt, md and docx files.
 - `test_web_search.py` - Tavily, its errors and its credit count.
+- `test_actions.py` - tickets and files: the app routes against both real MCP servers, and the agent's draft steps.
+
+The MCP servers' own tests sit beside them in `mcp_servers/`, and `pytest` runs them too.
 
 ## Web server
 

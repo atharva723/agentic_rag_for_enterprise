@@ -44,9 +44,9 @@ def _or_other(fast: bool, build):
     return first.with_fallbacks([build(get_llm(fast=not fast))], exceptions_to_handle=(RateLimitError,))
 
 
-def writer(fast: bool = False):
-    """The model that writes text."""
-    return _or_other(fast, lambda model: model)
+def writer(fast: bool = False, max_tokens: int | None = None):
+    """The model that writes text. max_tokens raises the reply's ceiling, for a document."""
+    return _or_other(fast, lambda model: model.bind(max_tokens=max_tokens) if max_tokens else model)
 
 
 def decide(schema: type[T], prompt: str, default: T, *, fast: bool = True) -> T:

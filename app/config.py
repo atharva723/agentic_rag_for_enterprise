@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     groq_daily_tokens: int = 200_000  # the free plan's tokens per model per day, shown on the staff Overview. 0 = do not show a limit
 
     admin_api_key: str = ""  # emergency backup key for the staff pages, for when accounts cannot be used. Empty (the default) = off
+
+    # The two MCP servers (mcp_servers/, used through app/mcp_client/). Each key is the same here and in that server, and signs the short-lived passes. Empty = off
+    mcp_tickets_url: str = "http://127.0.0.1:8001/mcp"
+    mcp_tickets_key: str = ""
+    mcp_documents_url: str = "http://127.0.0.1:8002/mcp"
+    mcp_documents_key: str = ""
     upload_dir: Path = ROOT / "data" / "uploads"
     kb_dir: Path = ROOT / "data" / "kb"  # the folder `python -m app.rag.ingest` loads; subfolders such as batch-1/ are read too
     audit_db: Path = ROOT / "data" / "audit.db"

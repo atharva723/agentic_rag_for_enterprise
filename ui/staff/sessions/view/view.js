@@ -5,7 +5,7 @@
 // the chat's saved messages. The page is hidden until staff.js has checked the sign-in. Text from questions, answers, the web and
 // errors goes in with textContent only.
 
-const ROUTES = { kb: "Search the company documents", direct: "Just chat, no search" };
+const ROUTES = { kb: "Search the company documents", direct: "Just chat, no search", ticket: "Draft a ticket", my_tickets: "Look up tickets", file: "Read the attached file", document: "Write a document" };
 const FLAG_NAMES = { weak_evidence: "Weak evidence", rewritten: "Search rewritten", slow: "Slow answer", web_button: "Web search on" };
 const PROBLEMS = ["unconfirmed", "busy", "error"];
 const NO_ANSWER = { busy: "No answer: the AI service was busy.", error: "No answer: something broke." };

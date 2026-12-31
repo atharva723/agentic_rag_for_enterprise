@@ -2,7 +2,7 @@
 // the strip of services from GET /api/staff/health (see app/control/system.py).
 // The page is hidden until staff.js has checked the sign-in.
 
-const TONES = { private_kb: "kb", web_search: "web", fallback: "warn", direct: "chat" }; // the bar colour of each way of answering
+const TONES = { private_kb: "kb", web_search: "web", fallback: "warn", direct: "chat", action: "good" }; // the bar colour of each way of answering
 
 let rangeDays = 30;
 let loaded = false; // the skeletons show only until the first numbers arrive

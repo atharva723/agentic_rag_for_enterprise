@@ -167,6 +167,10 @@ dialog.sheet table.runs { min-width: 760px; } /* a list of questions inside a wi
 .d-section .kv { grid-template-columns: 150px minmax(0, 1fr); }
 .d-section .kv dd { flex-wrap: wrap; overflow-wrap: anywhere; }
 .d-error { margin: 0; padding: 10px 12px; border: 1px solid rgba(186, 26, 26, 0.3); border-radius: 4px; background: var(--error-container); color: var(--on-error-container); font: 400 12px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ticket-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog.sheet .ticket-change { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0; }
+.ticket-change textarea { width: 100%; resize: vertical; }
+.ticket-change .form-note { flex: 1; }
 .plain-steps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--on-variant); overflow-wrap: anywhere; }
 
 /* ============ Staff portal: System Health, and the Overview's health strip ============ */

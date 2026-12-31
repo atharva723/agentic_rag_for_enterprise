@@ -44,7 +44,7 @@ def _age_warning(question: str, docs: list[Document]) -> str:
     return f"Heads up: the newest page I found is dated {newest.isoformat()} ({days} days ago), so it may not show the situation today. For the live state, check the service's own official website."
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     """The chat page shows plain text. Drop the markdown symbols the model sometimes adds anyway, and make look-alike characters plain."""
     text = text.translate(LOOK_ALIKES)
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
@@ -53,12 +53,16 @@ def _plain(text: str) -> str:
     return text.replace("`", "")
 
 
-def _reply(prompt: str, step: str) -> str:
-    text = _plain(str(llm.writer(fast=studio.fast(step)).invoke(prompt).content).strip())
+def plain_reply(prompt: str, model) -> str:
+    text = plain(str(model.invoke(prompt).content).strip())
     return text or "The assistant sent an empty reply. Please ask again."
 
 
-def _citations(docs: list[Document]) -> list[dict]:
+def _reply(prompt: str, step: str) -> str:
+    return plain_reply(prompt, llm.writer(fast=studio.fast(step)))
+
+
+def citations_of(docs: list[Document]) -> list[dict]:
     """One entry per source (a file name or a web address), in the order the evidence was found."""
     found: dict[str, dict] = {}
     for doc in docs:
@@ -97,7 +101,7 @@ def generate_answer(state: AgentState) -> dict:
         "answer": answer,
         "docs": docs,
         "source_used": "web_search" if used_web else "private_kb",
-        "citations": _citations(docs),
+        "citations": citations_of(docs),
         "trace": [f"Answer generated from {came_from}"],
     }
 

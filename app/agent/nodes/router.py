@@ -1,9 +1,22 @@
-"""Step 1: decide if the question needs the knowledge base or is just chat, tidy the search query, and split it into parts."""
-from app import studio
+"""Step 1: decide what the message needs: the knowledge base, just chat, or an action (a ticket, a document, the attached file). Tidy the
+search query and split it into parts."""
+from app import mcp_client, studio
 from app.agent import llm, prompts
 from app.agent.state import AgentState, FollowUpDecision, RouteDecision, new_part
 
 WEB_ON = "Web search turned on by you"
+ACTIONS = {"ticket": "tickets", "my_tickets": "tickets", "document": "documents", "file": "documents"}  # route -> the MCP server it needs
+
+
+def _possible(route: str, state: AgentState) -> bool:
+    """An action whose server is off (or that needs a signed-in person, or an attached file, and has none) is answered from the KB."""
+    if route not in ACTIONS:
+        return True
+    if not mcp_client.enabled(ACTIONS[route]):
+        return False
+    if route == "my_tickets":
+        return bool(state.get("user"))
+    return route != "file" or bool(state.get("user") and state.get("file_id"))
 
 
 def route_question(state: AgentState) -> dict:
@@ -17,23 +30,25 @@ def route_question(state: AgentState) -> dict:
     """
     question = state["question"]
     history = state.get("history")
+    message = question + prompts.ATTACHED if state.get("file_id") else question
     unsure = dict(route="kb", query=question, also="", public=False, also_public=False)  # unreadable reply: search the KB only, never the web
     if history:
-        follow_up = studio.value("FOLLOW_UP").format(question=question, history=prompts.format_history(history))
+        follow_up = studio.value("FOLLOW_UP").format(question=message, history=prompts.format_history(history))
         prompt = studio.value("ROUTER").format(question=follow_up)
         default = FollowUpDecision(**unsure, standalone=question)
         decision = llm.decide(FollowUpDecision, prompt, default, fast=studio.fast("route_question"))
         standalone = llm.one_line(decision.standalone, question)
     else:
         default = RouteDecision(**unsure)
-        decision = llm.decide(RouteDecision, studio.value("ROUTER").format(question=question), default, fast=studio.fast("route_question"))
+        decision = llm.decide(RouteDecision, studio.value("ROUTER").format(question=message), default, fast=studio.fast("route_question"))
         standalone = question
-    kb = decision.route == "kb"
-    query = llm.one_line(decision.query, standalone) if kb else standalone
+    route = decision.route if _possible(decision.route, state) else "kb"
+    kb = route == "kb"
+    query = llm.one_line(decision.query, standalone) if kb or route == "file" else standalone
     also = llm.one_line(decision.also, "") if kb else ""
     if also == query:
         also = ""
-    line = f"Router → {decision.route.upper()}"
+    line = f"Router → {route.upper().replace('_', ' ')}"
     if kb and query != standalone:
         line += f" (search: {query})"
     if also:
@@ -50,7 +65,7 @@ def route_question(state: AgentState) -> dict:
     if opened and (cleaned or also):
         trace.append(WEB_ON)
     parts = [new_part(query, public)] + ([new_part(also, also_public)] if also else []) if kb else []
-    out = {"route": decision.route, "parts": parts, "query": query, "also": also, "public": public, "also_public": also_public, "trace": trace}
+    out = {"route": route, "parts": parts, "query": query, "also": also, "public": public, "also_public": also_public, "trace": trace}
     if history:
         out["standalone"] = standalone
     return out

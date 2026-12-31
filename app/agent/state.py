@@ -7,9 +7,9 @@ from langchain_core.documents import Document
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
-Route = Literal["kb", "direct"]
+Route = Literal["kb", "direct", "ticket", "my_tickets", "file", "document"]  # the last four are actions (see router.py)
 Grade = Literal["good", "weak"]
-Source = Literal["private_kb", "web_search", "direct", "fallback"]
+Source = Literal["private_kb", "web_search", "direct", "fallback", "action"]
 
 
 class RouteDecision(BaseModel):
@@ -103,6 +103,10 @@ class AgentState(TypedDict):
     citations: list[dict]  # [{"source": file or url, "type": "kb" | "web"}]
     trace: Annotated[list[str], operator.add]  # decision path; steps return new lines, they are appended
     tokens: dict[str, int]  # LLM tokens used per model for this question. Filled in by ask(), not by the steps
+    user: object  # who is asking (app/supabase/auth.py User), for the MCP servers. None in the evaluation: the LLM never supplies it
+    file_id: str  # the document attached to this question in the documents server, or ""
+    last_answer: str  # the previous answer in full, so it can be saved or shortened as a document
+    action: dict | None  # a draft the person must confirm before anything is created or changed
 
 
 def asked(state: AgentState) -> str:

@@ -236,7 +236,18 @@ body.hide-trace .activity:not(.live), body.hide-trace .live .step-done { display
 }
 .source-card .foot a:hover { text-decoration: underline; }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; font-size: 12px; color: var(--outline); }
+.card-foot > div { display: flex; gap: 12px; flex-wrap: wrap; }
 .card-foot .path { font: 400 10px var(--font-mono); text-align: right; }
+/* A draft the AI made, to check and confirm */
+.action-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--ink); border-radius: 8px; background: var(--surface-low); font-size: 13px; }
+.draft-field { display: flex; flex-direction: column; gap: 4px; }
+.draft-field label { font: 600 11px var(--font-mono); color: var(--on-variant); }
+.draft-field .field { width: 100%; }
+.draft-field select.field { text-transform: none; }
+.draft-field textarea { resize: vertical; }
+.draft-check { display: flex; align-items: center; gap: 8px; }
+.draft-buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.file-line { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px; font: 400 12px var(--font-mono); color: var(--on-variant); min-width: 0; }
 .dock {
   position: sticky; bottom: 0; z-index: 20; background: rgba(251, 249, 242, 0.95); backdrop-filter: blur(8px);
   border-top: 1px solid var(--ink-10); padding: 16px; flex-shrink: 0;

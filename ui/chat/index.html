@@ -93,8 +93,12 @@
             <label for="question" class="sr-only">Your question</label>
             <textarea id="question" name="question" rows="3" minlength="2" maxlength="3000" required
               placeholder="Ask anything about IT support, account access, networks or company IT policy..."></textarea>
+            <div class="file-line" hidden></div>
             <div class="composer-bar">
               <div class="chips">
+                <button class="chip attach" type="button" hidden title="Attach a PDF, Word, text or Markdown file (up to 5 MB). Only you can see it, and it is forgotten after 24 hours.">
+                  <span class="ms ms-sm" aria-hidden="true">attach_file</span><span>Attach file</span>
+                </button>
                 <button class="chip web-toggle" type="button" aria-pressed="false" aria-label="Web search" title="Let the assistant use the public web when the company documents do not have the answer. Only a cleaned-up search phrase leaves the network.">
                   <span class="ms ms-sm" aria-hidden="true">language</span><span>Web search</span>
                 </button>
@@ -146,7 +150,11 @@
         </div>
         <div class="dock">
           <div class="dock-inner">
+            <div class="file-line" hidden></div>
             <form class="dock-input" id="follow-up" autocomplete="off">
+              <button class="chip attach" type="button" hidden aria-label="Attach file" title="Attach a PDF, Word, text or Markdown file (up to 5 MB). Only you can see it, and it is forgotten after 24 hours.">
+                <span class="ms ms-sm" aria-hidden="true">attach_file</span>
+              </button>
               <button class="chip web-toggle" type="button" aria-pressed="false" aria-label="Web search" title="Let the assistant use the public web when the company documents do not have the answer. Only a cleaned-up search phrase leaves the network.">
                 <span class="ms ms-sm" aria-hidden="true">language</span><span>Web search</span>
               </button>
@@ -189,6 +197,7 @@
     </form>
   </dialog>
 
+  <input type="file" id="file-input" class="sr-only" accept=".pdf,.docx,.txt,.md" tabindex="-1" aria-hidden="true">
   <p id="status" class="sr-only" role="status" aria-live="polite"></p>
   <script src="/shared/vendor/supabase.js"></script>
   <script src="/shared/common.js"></script>

@@ -333,5 +333,15 @@
     "must_mention": ["security@novaretail.example"],
     "no_web": true,
     "notes": "Two problems in one sentence, not two questions."
+  },
+  {
+    "id": "Q38",
+    "category": "kb",
+    "question": "How do I raise a support ticket?",
+    "expected_path": "private_kb",
+    "expected_files": ["contacting-it-support-and-ticket-guide.md"],
+    "must_mention": ["itportal.novaretail.example"],
+    "no_web": true,
+    "notes": "A how-to question must be answered, never turned into a ticket draft."
   }
 ]

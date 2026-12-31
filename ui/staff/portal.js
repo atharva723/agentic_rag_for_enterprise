@@ -4,7 +4,7 @@
 // Everything is inside `portal`, so the page scripts can use their own names (the scripts of one page share one global space).
 
 const portal = (() => {
-  const SOURCES = { private_kb: "Company docs", web_search: "Web search", fallback: "Not confirmed", direct: "Chat only", none: "No answer" };
+  const SOURCES = { private_kb: "Company docs", web_search: "Web search", fallback: "Not confirmed", direct: "Chat only", action: "Tickets and files", none: "No answer" };
   // How a question ended, the same words on every page: [the words, the look]. "Not confirmed" is amber: an answer with no good evidence.
   const OUTCOMES = {
     company_docs: ["Company docs", "ok"],
@@ -24,6 +24,10 @@ const portal = (() => {
     generate_answer: "Write the answer",
     answer_direct: "Reply in chat",
     fallback_answer: "Answer, not confirmed",
+    draft_ticket: "Draft a ticket",
+    show_tickets: "Look up tickets",
+    read_file: "Read the attached file",
+    write_document: "Write a document",
   }; // the steps of the agent's graph (app/agent/graph.py), as the audit log names them
 
   // GET /api/staff/<path> as the signed-in staff member (call() adds the sign-in; the emergency key goes along when one is used). A 401

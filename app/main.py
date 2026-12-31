@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import audit
-from app.api import account, admin, chat, control, conversations, streaming, users
+from app.api import account, actions, admin, chat, control, conversations, streaming, users
 from app.config import ROOT, get_settings
 from app.headers import page_headers
 from app.rag import store
@@ -112,4 +112,5 @@ app.include_router(control.router, prefix="/api")
 app.include_router(account.router, prefix="/api")
 app.include_router(conversations.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
+app.include_router(actions.router, prefix="/api")
 app.mount("/", PageFiles(directory=ROOT / "ui", html=True), name="ui")

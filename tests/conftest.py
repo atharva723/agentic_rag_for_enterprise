@@ -82,6 +82,8 @@ def audit_stays_on_this_machine(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "audit_sync", False)
     monkeypatch.setattr(audit, "BACKGROUND", False)
     monkeypatch.setattr(get_settings(), "supabase_secret_key", "")  # nor may one change real accounts or logs with this key
+    monkeypatch.setattr(get_settings(), "mcp_tickets_key", "")  # nor talk to a running MCP server. The MCP tests turn these on themselves
+    monkeypatch.setattr(get_settings(), "mcp_documents_key", "")
     staff_reads.forget()
     access.forget()  # no sign-in check or deleted account is remembered from another test
     audit._erased.clear()
@@ -243,6 +245,9 @@ class FakeLLM:
         outer = self
 
         class Model:
+            def bind(self, **_):
+                return self
+
             def invoke(self, prompt):
                 outer.prompts.append(prompt)
                 outer.models.append("fast" if fast else "answer")

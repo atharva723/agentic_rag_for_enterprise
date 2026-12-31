@@ -13,6 +13,7 @@ const VERDICTS = {
       : ["language", `From ${plural(cited.length, "web page")}, not company documents`],
   fallback: () => ["help", "Could not confirm this from the available sources"],
   direct: () => ["chat_bubble", "Chat reply, no search needed"],
+  action: () => ["task_alt", "Tickets and files"],
 };
 // The one line above a finished answer, by the way it was answered.
 const SUMMARIES = {
@@ -20,6 +21,7 @@ const SUMMARIES = {
   web_search: "Searched company documents, then the web",
   fallback: "Searched, but could not confirm",
   direct: "Replied without searching",
+  action: "Worked on your request",
 };
 
 let threads = []; // this person's chats, newest first: { id, title, updated, messages }. messages stays null until the chat is opened
@@ -29,6 +31,9 @@ let busy = false; // a request that changes things is running
 let webOn = false; // the person turned web search on: the question may use the public web even when it looks company-only
 let pending = null; // the question being answered: { thread, lines: the steps done so far, label: what is running now }
 let listError = ""; // why the list of chats could not be loaded
+let attached = null; // the file attached to this chat: { id, title }. The server forgets it after 24 hours
+let features = []; // "tickets", "files": what the server has switched on
+const URGENT = "This is urgent (P1). Call +1-555-0142 now as well: do not wait for a ticket.";
 
 const isMac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 $("shortcut").textContent = isMac ? "⌘K" : "Ctrl K";
@@ -42,7 +47,7 @@ const toThread = (chat) => ({ id: chat.id, title: chat.title, updated: Date.pars
 const toMessage = (m) =>
   m.role === "user"
     ? { role: "user", text: m.content, at: Date.parse(m.created_at) }
-    : { role: "ai", ms: m.latency_ms, text: m.content, source_used: m.source_used, citations: m.citations ?? [], trace: m.trace ?? [] };
+    : { role: "ai", ms: m.latency_ms, text: m.content, source_used: m.source_used ?? "action", citations: m.citations ?? [], trace: m.trace ?? [] }; // actions are saved without a source
 
 function showNewNote(text) {
   $("new-note").textContent = text;
@@ -103,6 +108,8 @@ function setView(view) {
 
 function showNew() {
   currentId = null;
+  attached = null;
+  renderFile();
   setView("new");
   renderHistory();
   closeSidebarOnMobile();
@@ -120,6 +127,10 @@ async function loadMessages(thread) {
 async function openThread(id) {
   const thread = threads.find((t) => t.id === id);
   if (!thread) return;
+  if (currentId !== id) {
+    attached = null; // a file belongs to the chat it was attached in
+    renderFile();
+  }
   currentId = lastId = id;
   setView("thread");
   renderHistory();
@@ -217,6 +228,7 @@ function aiCard(message, isLast) {
 
   const sources = sourcesBlock(message);
   if (sources) card.append(sources);
+  if (message.action) card.append(message.result || message.cancelled ? doneCard(message) : actionCard(message));
 
   const foot = el("div", "", { className: "card-foot" });
   const actions = el("div");
@@ -227,12 +239,165 @@ function aiCard(message, isLast) {
     actions.append(retry);
   } else if (!message.error) {
     actions.append(copyButton(message.text));
+    if (isLast && message.source_used === "fallback" && features.includes("tickets")) {
+      const raise = el("button", "", { type: "button", className: "link-btn" });
+      raise.append(icon("confirmation_number", "ms-xs"), " Raise a ticket");
+      raise.addEventListener("click", () => ask("Raise a ticket about this."));
+      actions.append(raise);
+    }
   }
   const mixed = message.source_used === "web_search" && (message.citations ?? []).some((c) => c.type !== "web");
   const answeredFrom = mixed ? "Company documents and web" : PATHS[message.source_used] ?? message.source_used;
   foot.append(actions, el("span", message.error ? "" : `Answered from: ${answeredFrom}`, { className: "path" }));
   card.append(foot);
   return aiRow(activitySummary(message), card);
+}
+
+// ---- attaching a file ----
+
+// The attach buttons (only when files are switched on) and the line naming the attached file, with its way out.
+function renderFile(note = "") {
+  document.querySelectorAll(".attach").forEach((button) => (button.hidden = !features.includes("files")));
+  document.querySelectorAll(".file-line").forEach((line) => {
+    line.replaceChildren();
+    if (attached) {
+      const remove = el("button", "Remove", { type: "button", className: "link-btn" });
+      remove.addEventListener("click", () => {
+        attached = null;
+        renderFile();
+      });
+      line.append(icon("description", "ms-xs"), el("span", attached.title, { className: "truncate" }), remove);
+    }
+    if (note) line.append(el("span", note, { className: "form-note" }));
+    line.hidden = !attached && !note;
+  });
+}
+
+async function attach(file) {
+  if (!file || busy) return;
+  busy = true; // no question goes out while the file is on its way
+  setBusy("#ask, #send", true);
+  renderFile(`Attaching ${file.name}…`);
+  const form = new FormData();
+  form.append("file", file);
+  const reply = await call("/api/files", { method: "POST", body: form }, UPLOAD_TIMEOUT_MS);
+  busy = false;
+  setBusy("#ask, #send", false);
+  if (reply.ok) attached = { id: reply.body.file_id, title: reply.body.title };
+  renderFile(reply.ok ? "" : problem(reply));
+}
+
+// ---- drafts: nothing is created or changed until the person confirms it here ----
+
+function field(label, control, action, key) {
+  const id = `draft-${key}-${action.request_id ?? action.number ?? action.document_id}`;
+  control.id = id;
+  control.value = action[key] ?? "";
+  if (control.type === "checkbox") control.checked = Boolean(action[key]);
+  control.addEventListener("input", () => (action[key] = control.type === "checkbox" ? control.checked : control.value));
+  const wrap = el("div", "", { className: control.type === "checkbox" ? "draft-check" : "draft-field" });
+  const name = el("label", label, { htmlFor: id });
+  wrap.append(...(control.type === "checkbox" ? [control, name] : [name, control]));
+  return wrap;
+}
+
+function ticketFields(action) {
+  const affected = el("select", "", { className: "field" });
+  affected.append(...[["me", "Only me"], ["team", "My team"], ["many", "Many people"], ["site", "A whole store or office"]].map(([value, text]) => el("option", text, { value })));
+  const urgent = el("p", URGENT, { className: "form-note bad" });
+  const rows = [
+    field("Title", el("input", "", { className: "field", required: true, minLength: 3, maxLength: 120 }), action, "title"),
+    field("What is wrong", el("textarea", "", { className: "field", rows: 5, required: true, minLength: 10, maxLength: 4000 }), action, "description"),
+    field("Who is affected", affected, action, "affected"),
+    field("I can still work another way", el("input", "", { type: "checkbox" }), action, "workaround"),
+    field("Lost or stolen device, or a security problem", el("input", "", { type: "checkbox" }), action, "security"),
+    urgent,
+  ];
+  const check = () => (urgent.hidden = !(action.security || action.affected === "many" || action.affected === "site"));
+  rows.forEach((row) => row.addEventListener("input", check));
+  check();
+  return rows;
+}
+
+function actionCard(message) {
+  const action = message.action;
+  const form = el("form", "", { className: "action-card" });
+  let label = "Confirm";
+  if (action.kind === "create_ticket") {
+    label = "Raise ticket";
+    form.append(...ticketFields(action));
+  } else if (action.kind === "update_ticket") {
+    const verb = action.status === "closed" ? "Close" : action.status === "open" ? "Reopen" : "Add a note to";
+    form.append(el("p", `${verb} ticket T-${action.number}`));
+    if (!action.status) form.append(field("Note", el("textarea", "", { className: "field", rows: 3, required: true, maxLength: 2000 }), action, "comment"));
+  } else {
+    label = action.kind === "create_document" ? "Save as a file" : "Save the new version";
+    form.append(field("File name", el("input", "", { className: "field", required: true, maxLength: 150 }), action, "title"));
+  }
+  const note = el("p", "", { className: "form-note" });
+  note.setAttribute("role", "status");
+  const cancel = el("button", "Cancel", { type: "button", className: "btn btn-soft" });
+  const confirmButton = el("button", label, { type: "submit", className: "btn btn-primary" });
+  const row = el("div", "", { className: "draft-buttons" });
+  row.append(cancel, confirmButton);
+  form.append(note, row);
+  cancel.addEventListener("click", () => {
+    message.cancelled = true;
+    form.replaceWith(doneCard(message));
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (confirmButton.getAttribute("aria-disabled") === "true") return;
+    confirmButton.setAttribute("aria-disabled", "true");
+    Object.assign(note, { textContent: "Sending…", className: "form-note" });
+    const reply = await call("/api/actions", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(action) });
+    if (!reply.ok) {
+      confirmButton.setAttribute("aria-disabled", "false");
+      Object.assign(note, { textContent: problem(reply), className: "form-note bad" });
+      return;
+    }
+    message.result = reply.body;
+    if (reply.body.document_id) attached = { id: reply.body.document_id, title: reply.body.title }; // so "make it shorter" changes this file
+    renderFile();
+    form.replaceWith(doneCard(message));
+  });
+  return form;
+}
+
+function doneCard(message) {
+  const box = el("div", "", { className: "action-card done" });
+  box.setAttribute("role", "status");
+  const result = message.result;
+  if (message.cancelled) box.append(el("p", "Cancelled. Nothing was sent."));
+  else if (result.number) {
+    box.append(el("p", `Ticket T-${result.number} · ${result.priority} · ${result.status.replace("_", " ")}. Ask “show my tickets” to follow it.`));
+    if (result.priority === "P1" && result.status === "open") box.append(el("p", URGENT, { className: "form-note bad" }));
+  } else {
+    box.append(el("p", `Saved “${result.title}” (version ${result.version}). Files are kept for 24 hours: download it now.`));
+    const note = el("p", "", { className: "form-note bad" });
+    const row = el("div", "", { className: "draft-buttons" });
+    for (const [format, text] of [["docx", "Download Word"], ["md", "Download Markdown"]]) {
+      const button = el("button", text, { type: "button", className: "btn" });
+      button.addEventListener("click", async () => (note.textContent = await download(result.document_id, result.title, format)));
+      row.append(button);
+    }
+    box.append(row, note);
+  }
+  return box;
+}
+
+// Saves a file to the person's computer. Returns what went wrong, or "".
+async function download(id, title, format) {
+  try {
+    const response = await authedFetch(`/api/files/${encodeURIComponent(id)}?format=${format}`, {}, 60_000);
+    if (!response.ok) return problem({ status: response.status, body: await response.json().catch(() => ({})) });
+    const url = URL.createObjectURL(await response.blob());
+    el("a", "", { href: url, download: `${title.replace(/[^\w -]+/g, "").trim() || "document"}.${format}` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return "";
+  } catch {
+    return problem({ status: 0, body: {} });
+  }
 }
 
 // A row for the AI: its mark, then the parts of its reply one above the other.
@@ -359,7 +524,11 @@ async function ask(question) {
   renderHistory();
 
   const started = performance.now();
-  const reply = await stream(`/api/conversations/${thread.id}/messages/stream`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ question, web: webOn }) }, showStep);
+  const reply = await stream(
+    `/api/conversations/${thread.id}/messages/stream`,
+    { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ question, web: webOn, file_id: attached?.id ?? "" }) },
+    showStep,
+  );
   const ms = Math.round(performance.now() - started);
   const steps = pending.lines;
   pending = null;
@@ -367,8 +536,8 @@ async function ask(question) {
   if (reply.status === 404) return gone(thread);
 
   if (reply.ok) {
-    const { answer, source_used, citations, trace, warnings, title } = reply.body;
-    thread.messages.push({ role: "ai", ms, text: answer, source_used, citations: citations ?? [], trace: trace ?? [], warnings: warnings ?? [] });
+    const { answer, source_used, citations, trace, warnings, title, action } = reply.body;
+    thread.messages.push({ role: "ai", ms, text: answer, source_used, citations: citations ?? [], trace: trace ?? [], warnings: warnings ?? [], action });
     thread.title = title ?? thread.title;
     thread.updated = Date.now();
     threads = [thread, ...threads.filter((t) => t !== thread)]; // the chat just used goes to the top
@@ -533,10 +702,20 @@ $("delete-form").addEventListener("submit", async (event) => {
 
 $("sign-out").addEventListener("click", () => Auth.signOut());
 
-// Service status
-checkHealth().then((ok) => {
-  $("service-dot").className = `status-dot ${ok ? "ok" : "bad"}`;
-  $("service-text").textContent = ok ? "Service online" : "Service unreachable";
+document.querySelectorAll(".attach").forEach((button) => button.addEventListener("click", () => $("file-input").click()));
+$("file-input").addEventListener("change", () => {
+  const file = $("file-input").files[0];
+  $("file-input").value = ""; // the same file can be picked again
+  attach(file);
+});
+
+// Service status, and which actions are switched on
+checkHealth().then((health) => {
+  $("service-dot").className = `status-dot ${health ? "ok" : "bad"}`;
+  $("service-text").textContent = health ? "Service online" : "Service unreachable";
+  features = health?.features ?? [];
+  renderFile();
+  if (current()) renderThread();
 });
 
 const prefill = new URLSearchParams(location.search).get("q");

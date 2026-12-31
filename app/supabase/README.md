@@ -1,29 +1,17 @@
-# supabase/ (inside app/)
+# supabase/ (the Python side)
 
-All the Python code that talks to Supabase lives here, so the rest of the app never needs to know how it works. The database side (the SQL) is in `supabase/` at the project root.
+All code that talks to Supabase. The SQL is in [`supabase/`](../../supabase/README.md).
 
-- `client.py` - `request()`: the one place that calls Supabase over HTTP and builds the headers. A call is made as nobody (the publishable key only), as a signed-in user (the publishable key plus that user's login token, so the database's privacy rules apply), or with the secret key (only `audit_store.py`, `accounts.py` and `check.py`). If Supabase is not set up or cannot be reached, it raises `SupabaseError` with a plain message that never holds a key. `key_kind()` tells a publishable key from a secret key without ever showing it.
-- `access.py` - what a signed-in person may do, asked of the database as that person (`supabase/access_schema.sql`): `lookup()` (is the sign-in live, what is the role; kept 10 seconds) and `rpc()` (call one of our database functions).
-- `accounts.py` - account actions that need the secret key: suspend, reset two-step, delete, and check a password before a self-delete. The caller asks the database first whether it may.
-- `staff_reads.py` - what the Staff Portal reads about other people: `messages(chat_id, staff)` (the answers of a saved chat) and `emails(staff)` (the email of each account, kept in memory for 5 minutes). Read as the staff member through database functions that check the role. Nothing read here is written to disk or to a log. The emergency key has no account, so it reads none.
-- `audit_store.py` - the locked tables our server writes with the secret key: the audit tables (`query_audit` and `ingest_log`, see `supabase/audit_schema.sql`) and the table of evaluation runs (`eval_runs`, see `supabase/eval_schema.sql`). With `accounts.py` and `check.py`, one of the only files that read the secret key, and a test fails if any other file does. It can add records (a record whose id is already there is skipped, so a retry never doubles it), read records (`select`, for the evaluation runs), delete the expired audit ones and a deleted person's, and probe a table for the check command. It refuses any table that is not one of the three (`LOCKED`), and it never falls back to the publishable key. A problem is an `AuditStoreError` with a plain message and the HTTP status, never a key. `app/audit.py` uses it: it saves each record locally first and copies it here in the background. The evaluation tool (`evals/results.py`) and the Staff Portal (`app/control/evalruns.py`) use the same file for `eval_runs`, and the one switch `AUDIT_SYNC` turns all of it off.
-- `health.py` - `status()`: is the project working? It is what the System Health page asks about Supabase. Two reads, made as nobody (the publishable key only): the project's public settings (is email sign-in on, are sign-ups open, is email confirmation on) and whether the chat tables are there and closed to someone who is not signed in (`open` means anyone could read chats, which is a problem). It never writes. A problem is a `SupabaseError` with a plain message that never holds a key. A secret key in the publishable slot is refused before any call is made.
-- `auth.py` - `verify_token()`: is this token real? It checks a user's login token on our own server with Supabase's public keys (see "How the key list is kept" below), with no call to Supabase. Whether the sign-in is still live is asked by `access.py`.
-  - A token is refused if it is expired, signed by anyone else, meant for another project or audience, unsigned, or from an anonymous guest or the `anon` / `service_role` role.
-  - A good one gives a `User` (`id`, `email`, the sign-in's `session_id` and two-step level `aal`, and the token itself, which calls pass on to Supabase so the database applies that user's rules).
-  - `AuthError` carries the plain message and the status: 401 sign in again, 503 cannot check right now.
-- `conversations.py` - saved chats: `list_chats`, `create_chat`, `get_chat` (a chat with its newest messages, in one call), `rename_chat`, `delete_chat`, `save_exchange` (a question and its answer, in one request, so a chat never holds a question without its answer) and `name_if_new`. Two small helpers: `history_from()` turns the stored messages into the question-and-answer pairs the agent wants, and `make_title()` names a chat after its first question (cut at 50 characters).
-  - Every call is made as the signed-in user, with their token, so the database's privacy rules decide what they can reach: someone else's chat looks like a chat that does not exist. The secret key is never used here.
-  - A failure is a `ChatStoreError` with a plain message: 401 sign in again, 503 try again.
-- `check.py` - `python -m app.supabase.check`: is the project set up right? It is not part of `pytest` and never prints a key or a token.
-  - Quick (read-only): the settings are there, the project answers, login tokens use a public key we accept, both chat tables exist and are closed to anyone not signed in, and the two audit tables exist, can be used by our server with the secret key, and are closed to everyone else. It also says how many audit records are waiting in `data/audit.db` to be copied. The optional table of evaluation runs is checked the same way when it exists. A missing one is only a note ("not set up"), never a failure.
-  - `--full`: also makes two test users and proves, with their real login tokens, that our server accepts the real tokens and refuses forged ones, that `/api/me` and `/api/config` answer correctly, that saved chats work through our own routes (the AI agent is replaced by a free stand-in, so it spends no AI tokens), that the question limit counts each person on their own (a 4th question in a minute is refused with 429 while the other user can still ask), and that one user cannot see or change the other's chats. It then sends one marker record through our own audit-copy code and checks that it arrives whole, that a signed-in user and nobody cannot read it, that sending it twice does not double it, and that it is deleted again. Then it deletes both users.
+| File | What it does |
+|---|---|
+| `client.py` | The one place that calls Supabase over HTTP |
+| `auth.py` | Checks a login token with Supabase's public keys (no call needed) |
+| `access.py` | Is this sign-in still live, and what role? Asked of the database, kept 10 seconds |
+| `conversations.py` | Saved chats, always as the signed-in user so privacy rules apply |
+| `accounts.py` | Suspend, reset two-step, delete accounts (uses the secret key) |
+| `staff_reads.py` | What staff may see of other people's chats and emails, through role-checking database functions |
+| `audit_store.py` | The locked audit and evaluation tables (uses the secret key) |
+| `health.py` | Is the project working? For the Health page |
+| `check.py` | `python -m app.supabase.check [--full]`: proves the set-up works with real test users |
 
-The web routes that use these are in `app/api/account.py` (sign-in) and `app/api/conversations.py` (saved chats).
-
-## How the key list is kept
-
-- It is fetched the first time a token arrives, kept in memory, and fetched again after 10 minutes.
-- A token that names a key we do not know (Supabase may have rotated its keys) makes us look again, but never more than once a minute. Junk tokens cannot make us hammer Supabase.
-- If Supabase cannot be reached, keys already loaded keep working. If none were ever loaded, the answer is 503, not 401, so a user is not told to sign in again because of a Supabase outage.
-- Only ES256 and RS256 are accepted. If the project still uses the old shared secret, switch it to the new signing keys (Project Settings > JWT Keys). `python -m app.supabase.check` says so.
+Only `audit_store.py`, `accounts.py` and `check.py` may read the secret key; a test enforces it.

@@ -16,8 +16,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from app import audit
+from app import audit, mcp_client
 from app.config import get_settings
+from app.mcp_client import documents, tickets
 from app.ratelimit import RateLimiter, wait_text
 from app.supabase import access, accounts, audit_store, auth, conversations, staff_reads
 from app.supabase.client import configured, key_kind
@@ -85,9 +86,17 @@ def require_admin(x_admin_key: str = Header(default=""), credentials: HTTPAuthor
 
 
 def erase(user_id: str) -> None:
-    """Delete all of one person's data: their logged questions (Supabase and this server), then the account, which takes their chats,
-    messages, role and sign-ins with it. The log goes first, so a failure leaves the account there to try again."""
+    """Delete all of one person's data: their tickets and files (on the MCP servers), their logged questions (Supabase and this server),
+    then the account, which takes their chats, messages, role and sign-ins with it. The account goes last, so a failure leaves it there
+    to try again."""
     accounts.ready()
+    person = auth.User(id=user_id, email="", token="")  # the servers only read the id and role from a pass
+    for server in (documents, tickets):
+        if mcp_client.enabled(server.SERVER):
+            try:
+                server.delete_all(person)
+            except (mcp_client.McpDown, mcp_client.McpRefused) as exc:
+                raise HTTPException(status_code=503, detail=f"The data could not be deleted right now ({server.SERVER} service). Please try again.") from exc
     audit.erase_person(user_id)
     accounts.delete(user_id)
     staff_reads.forget()
@@ -148,10 +157,17 @@ def export(user: auth.User = Depends(current_user)):
     """A copy of this person's data: their chats with every message, and the questions the audit log holds."""
     with refusals():
         chats = conversations.everything(user)
+    raised = []
+    if mcp_client.enabled("tickets"):
+        try:
+            raised = tickets.find(user, limit=500)
+        except (mcp_client.McpDown, mcp_client.McpRefused) as exc:
+            raise HTTPException(status_code=503, detail="Your tickets could not be read right now. Please try again.") from exc
     return {
         "account": {"email": user.email, "id": user.id},
         "made_at": datetime.now(timezone.utc).isoformat(),
         "chats": chats,
+        "tickets": raised,  # files are not included: they are forgotten within 24 hours
         "logged_questions": audit.records_of(user.id),
     }
 

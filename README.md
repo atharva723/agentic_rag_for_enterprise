@@ -1,68 +1,61 @@
 # IT Support Agentic RAG Copilot
 
-An IT help assistant for employees. It answers from the company's private documents first, checks whether they are good enough, and searches the web only when they are not. Every answer shows its sources and the path it took.
+An IT help assistant for a company's employees. It answers from the company's own documents first, checks whether that is good enough, and searches the web only when it isn't. It can also raise support tickets and write or check documents, after the person confirms.
 
-Built with LangGraph, FastAPI, Pinecone, Groq, Tavily and Supabase. The pages are plain HTML, CSS and JavaScript.
+Built with LangGraph, FastAPI, Pinecone, Groq, Tavily, Supabase and two MCP servers. Plain HTML, CSS and JavaScript pages.
 
-## Study this project
+## Learn the project (for interviews too)
 
-Read in this order:
+Read these in order. Together they tell the whole story.
 
-1. [Project overview](docs/PROJECT_OVERVIEW.md) - the problem and what was built (3 minutes).
-2. [System architecture](docs/SYSTEM_ARCHITECTURE.md) - the parts, the agent and one question's journey (5 minutes).
-3. [Tech stack](docs/TECH_STACK.md) - the tools and versions.
-4. The code: start at `app/agent/graph.py`, then the files in `app/agent/nodes/`. Every folder has a short README.
-5. [Decisions](docs/DECISIONS.md) - why it is built this way.
-6. [Known issues](docs/KNOWN_ISSUES.md) and [progress](docs/DEVELOPMENT_PROGRESS.md) - what is missing and what was done.
+| # | Page | You will know |
+|---|---|---|
+| 1 | [Project overview](docs/PROJECT_OVERVIEW.md) | The problem, what it does, how to demo it |
+| 2 | [System architecture](docs/SYSTEM_ARCHITECTURE.md) | How the parts work and how one question flows |
+| 3 | [Tech stack](docs/TECH_STACK.md) | Each tool and why it was chosen |
+| 4 | [Decisions](docs/DECISIONS.md) | The "why" answers an interviewer asks for |
+| 5 | [Known issues](docs/KNOWN_ISSUES.md) | Limits and what you would do next |
+| 6 | [Development progress](docs/DEVELOPMENT_PROGRESS.md) | How it was built, bugs found and fixed |
 
-Picking up where someone left off? Read [handover/CURRENT_SESSION.md](handover/CURRENT_SESSION.md).
+Then read the code, starting at [`app/agent/graph.py`](app/agent/graph.py). Every folder has a short README. Picking up work? Read [handover/CURRENT_SESSION.md](handover/CURRENT_SESSION.md).
 
 ## Run it
 
-You need Python 3.11 or newer and free accounts at Pinecone, Tavily, Groq and Supabase.
+You need Python 3.11+ and free accounts at Pinecone, Tavily, Groq and Supabase.
 
-1. Make a virtual environment and activate it: `python -m venv .venv` (with conda, see below).
-2. `pip install -r requirements.txt` (big the first time: it includes PyTorch).
-3. Copy `.env.example` to `.env` and put your keys there. The app reads only `.env`.
-4. **Pinecone:** make a key ([steps](app/rag/README.md)), then load the documents: `python -m app.rag.ingest`
-5. **Tavily:** make a key ([steps](app/tools/README.md)) and set `TAVILY_API_KEY`.
-6. **Groq:** make a key at https://console.groq.com and set `GROQ_API_KEY`.
-7. **Supabase:** follow [`supabase/README.md`](supabase/README.md) (project, SQL files, keys, sign-up email). Check it: `python -m app.supabase.check --full`
-8. `uvicorn app.main:app --reload`, open http://127.0.0.1:8000, click **Open the Chat** and create an account.
-9. Make yourself the first admin with the one SQL line in `supabase/README.md`. Others can then press **Request staff access** in the portal, and you approve them on the Users page.
+1. `python -m venv .venv`, activate it, then `pip install -r requirements.txt` (big the first time: it includes PyTorch).
+2. Copy `.env.example` to `.env` and add your keys. The app reads only `.env`.
+3. Set up [Pinecone](app/rag/README.md) and load the documents: `python -m app.rag.ingest`
+4. Add keys for [Tavily](app/tools/README.md) (`TAVILY_API_KEY`) and Groq (`GROQ_API_KEY`, from https://console.groq.com).
+5. Set up [Supabase](supabase/README.md), then check it: `python -m app.supabase.check --full`
+6. `uvicorn app.main:app --reload`, open http://127.0.0.1:8000 and create an account. Make yourself admin with the SQL line in the Supabase guide.
+7. For tickets and files, set `MCP_TICKETS_KEY` and `MCP_DOCUMENTS_KEY` in `.env` and start the two [MCP servers](mcp_servers/README.md) in two more terminals.
 
-**Test it:** `pip install -r requirements-dev.txt`, then `pytest` (no keys or tokens). `python -m evals` checks search quality with the real services. Adding `--agent` or `--agent --judge` spends Groq tokens ([details](evals/README.md)).
+**Tests:** `pip install -r requirements-dev.txt`, then `pytest`. No keys or tokens needed.
 
-**Emergency key (optional):** `ADMIN_API_KEY` in `.env` opens the Staff Portal when accounts cannot be used. Leave it empty otherwise.
+**Using conda?** Also run `conda env config vars set PYTHONNOUSERSITE=1` in your environment, so shared packages don't override its own.
 
-**Using conda?** Switch off the shared "user" packages, which would otherwise win over the environment's own:
+**Docker:** load the documents once, then `docker build -t it-support-copilot .` and `docker run --env-file .env -p 8000:8000 -v data:/app/data it-support-copilot`. Not test-built yet.
 
-```
-conda create -n agentic-rag python=3.11 -y
-conda activate agentic-rag
-conda env config vars set PYTHONNOUSERSITE=1
-conda deactivate
-conda activate agentic-rag
-```
+## If something breaks
 
-**Using Docker?** Load the documents once (step 4), then `docker build -t it-support-copilot .` and `docker run --env-file .env -p 8000:8000 it-support-copilot`. Keys are never copied into the image. Mount a volume on `/app/data` to keep the audit log and uploads, and stop with `docker stop -t 40` so answers in progress can finish. The image has not been test-built yet.
+- **"Accounts are not set up" or "Sign-in is not fully set up":** check the Supabase keys in `.env` and run `supabase/access_schema.sql`.
+- **"The AI service is busy":** Groq's free limit. Wait a minute, or until tomorrow.
+- **Every answer is "could not confirm":** the documents aren't loaded. Check with `python -m app.rag.store`.
+- **No paperclip or ticket button:** the MCP keys are missing. **"Server is not available":** start that server.
+- **Staff Portal says employee account:** press **Request staff access**, or make yourself admin (step 6).
 
-## Where do I change...?
+The System Health page in the Staff Portal shows what is wrong with each service.
 
-- the flow or retry rules: `app/agent/graph.py`
-- what the AI is told: `app/agent/prompts.py` (a version published on Agent Studio wins)
-- what one step does: its file in `app/agent/nodes/`
-- the live status words: `app/agent/progress.py`
-- a new source (tickets, HR docs): a new file in `app/tools/`
-- file types or chunking: `app/rag/ingest.py`
-- settings: `.env` (the full list is in `app/config.py`)
-- sign-in and roles: `app/api/account.py`, `app/supabase/access.py`, `supabase/access_schema.sql`
-- saved chats: `app/api/conversations.py`, `app/supabase/conversations.py`
-- question limits: `app/ratelimit.py`, `app/api/limits.py`
-- the audit log: `app/audit.py`
-- security headers: `app/headers.py`
-- a staff page: `ui/staff/<page>/`, with its numbers in `app/control/` ([guide](app/control/README.md))
-- the chat page: `ui/chat/`; sign-in in the browser: `ui/shared/auth.js`
-- how answers are scored: `evals/`
+## Where to change things
 
-Something looks wrong? See [troubleshooting](docs/troubleshooting.md).
+| To change | Look in |
+|---|---|
+| The agent's flow and retries | `app/agent/graph.py` |
+| What the AI is told | `app/agent/prompts.py`, or the Agent Studio page |
+| One step of the agent | `app/agent/nodes/` |
+| Tickets and files | `app/mcp_client/`, `app/api/actions.py`, `mcp_servers/` |
+| Loading and searching documents | `app/rag/` |
+| Sign-in, roles, saved chats | `app/api/`, `app/supabase/`, `supabase/` |
+| Staff pages | `ui/staff/`, numbers in `app/control/` |
+| Scoring the answers | `evals/` |

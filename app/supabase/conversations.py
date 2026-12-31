@@ -153,7 +153,7 @@ def save_exchange(user: User, chat_id: str, question: str, result: dict, latency
             "conversation_id": chat_id,
             "role": "assistant",
             "content": result["answer"][:MAX_CONTENT],
-            "source_used": result["source_used"],
+            "source_used": None if result["source_used"] == "action" else result["source_used"],  # the table allows only the four answer paths
             "citations": result["citations"],
             "trace": result["trace"],
             "latency_ms": latency_ms,
